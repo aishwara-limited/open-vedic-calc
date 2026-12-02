@@ -700,17 +700,17 @@ def _place_day_windows(day_data: dict, midnight: int) -> dict[str, list[tuple[in
     DATE is fixed by its definition, because its wall-clock HH:MM cannot say:
 
     * Brahma Muhurtha is the two muhurtas BEFORE this day's sunrise.
-    * Varjyam is a slice of the nakshatra in force at noon, so it can fall on
-      the previous evening or after the coming midnight; its date comes from
-      the unrendered float hours compute_muhurat_for_day hands over under
-      ``VARJYAM_HOURS_KEY`` -- one ``(start, end)`` pair per Varjyam window, in
-      served order (a Mula day has two windows, and each is placed from its
-      own pair). A day whose Varjyam windows and pairs do not correspond one
-      to one cannot be placed, and raises.
+    * Varjyam windows are every tyajya window starting in this day's Vedic span
+      ``[sunrise(D), sunrise(D+1))`` across all nakshatras active during it (0
+      to 3 per day); their exact placement comes from the unrendered float
+      hours compute_muhurat_for_day hands over under ``VARJYAM_HOURS_KEY`` --
+      one ``(start, end)`` pair per Varjyam window, in served order. A day
+      whose Varjyam windows and pairs do not correspond one to one cannot be
+      placed, and raises.
     * Every other window lies between this day's sunrise and the next one --
       the day windows, Godhuli at sunset, and the night chogadiya, Nishita,
-      night Vijaya and night Durmuhurtam -- so one that reads earlier than
-      this day's sunrise is after the coming midnight.
+      and night Durmuhurtam -- so one that reads earlier than this day's
+      sunrise is after the coming midnight.
 
     A window whose start and end render to the same minute keeps the reading
     it has always had here: the whole civil day of the day that computed it.
@@ -779,9 +779,9 @@ class _ScanDays:
     An instant on those dates lies in the vaaras that begin on *first* - 1
     (its pre-dawn hours) through *last*; their windows come from the days
     *first* - 1 through *last* + 1, because the night windows of a day reach
-    into the next date and a Varjyam can lie on the previous evening (it is
-    bounded by its nakshatra, at most about 27 hours either side of noon, so
-    no further day can reach a requested date). Hence two neighbouring days
+    into the next date and a Varjyam starting just before the next sunrise can
+    run up to ~1.8 hours past it into the following vaara (no further day can
+    reach a requested date). Hence two neighbouring days
     are computed beyond the request -- and one of them can fail for the same
     reasons as a requested day (a polar day frame), which then fails the scan,
     naming that date.

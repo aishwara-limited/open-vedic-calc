@@ -343,7 +343,7 @@
           "name": "Panchanga"
         },
         {
-          "detail": "Within Vijaya Muhurtha (Night).",
+          "detail": "Within Nishita Muhurtha.",
           "impact": "positive",
           "name": "Muhurta"
         },
@@ -360,7 +360,7 @@
       ],
       "hard_gate_failed": false,
       "hora_lord": "Sun",
-      "in_auspicious_muhurta": "Vijaya Muhurtha (Night)",
+      "in_auspicious_muhurta": "Nishita Muhurtha",
       "in_durmuhurtam": false,
       "in_gulika": false,
       "in_rahu_kala": false,
