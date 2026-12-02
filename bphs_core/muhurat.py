@@ -598,8 +598,11 @@ _AMRITA_GHATI_TUPLES: tuple[tuple[int, ...], ...] = tuple(
 def _local_hours_to_utc_jd(d: date_type, local_hours: float, tz: float) -> float:
     """UTC Julian Day for *local_hours* after local midnight on *d* at *tz*.
 
-    Shared by today's sunrise and tomorrow's sunrise so that day D's closing
-    boundary and day D+1's opening boundary compute the bit-identical float.
+    Shared by today's sunrise and tomorrow's sunrise so that on adjacent days
+    at the same UTC offset, day D's closing boundary and day D+1's opening
+    boundary compute the identical float. Across a clock change the two
+    boundaries are computed on different offsets, so they agree only to float
+    round-off.
     """
     return swe.julday(d.year, d.month, d.day, 0.0) + (local_hours - tz) / 24.0
 
