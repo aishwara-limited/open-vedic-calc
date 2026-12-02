@@ -38,6 +38,7 @@ from bphs_core import muhurat, utils
 COLOMBO = (6.9271, 79.8612, 5.5)
 LONDON_GMT = (51.5074, -0.1278, 0.0)
 LONDON_BST = (51.5074, -0.1278, 1.0)
+REYKJAVIK = (64.15, -21.94, 0.0)
 
 _FLAGS = swe.FLG_SWIEPH | swe.FLG_SIDEREAL | swe.FLG_TRUEPOS
 _SPAN = 360.0 / 27.0
@@ -552,6 +553,100 @@ def test_boundary_window_start_is_half_open_no_double_serve():
     assert day_d == ()
     assert len(day_d1) == 1
     assert day_d1[0] == pytest.approx((10.0 * 24.0, 14.0 * 24.0))
+
+
+def test_next_sunrise_boundary_serves_window_between_24h_and_later_next_sunrise():
+    """The Vedic day closes at actual sunrise(D+1), NOT sunrise(D) + 24 h.
+
+    At Reykjavik (64.15 N, -21.94, UTC+0) in November, sunrise moves later by
+    ~3.4 min/day. On 2026-11-12, sunrise(11-12)+24 h is ~09:57 on 11-13 while
+    sunrise(11-13) is ~10:00. Mula's second Varjyam (56 ghatis) opens at ~09:59
+    -- strictly inside (sunrise(11-12)+24h, sunrise(11-13)). Using
+    sunrise(D)+24h as the upper bound drops this window on BOTH days; using
+    sunrise(D+1) serves it on 2026-11-12 and not on 2026-11-13.
+    """
+    d12 = dt.date(2026, 11, 12)
+    d13 = dt.date(2026, 11, 13)
+    d14 = dt.date(2026, 11, 14)
+    r12 = _sun_event_ut(d12, REYKJAVIK, swe.CALC_RISE)
+    r13 = _sun_event_ut(d13, REYKJAVIK, swe.CALC_RISE)
+    r14 = _sun_event_ut(d14, REYKJAVIK, swe.CALC_RISE)
+    assert r13 > r12 + 1.0  # premise: sunrise shifts later than +24 h
+
+    ref_vj12, _ = _ref_windows_in_span(r12, r13)
+    ref_vj13, _ = _ref_windows_in_span(r13, r14)
+    gap_windows = [(st, ws, we) for st, ws, we in ref_vj12 if r12 + 1.0 < ws < r13]
+    assert len(gap_windows) == 1
+    gap_star, gap_ws, gap_we = gap_windows[0]
+    assert gap_star == 19  # Mula
+
+    out12 = _served(d12, REYKJAVIK)
+    out13 = _served(d13, REYKJAVIK)
+    mid12 = _midnight_ut(d12, REYKJAVIK[2])
+    mid13 = _midnight_ut(d13, REYKJAVIK[2])
+
+    vj12 = _varjyam(out12)
+    hours12 = out12[muhurat.VARJYAM_HOURS_KEY]
+    assert len(vj12) == len(hours12) == len(ref_vj12) == 2
+    for w, (hs, he), (_, rs, re_) in zip(vj12, hours12, ref_vj12):
+        assert abs(hs - (rs - mid12) * 24.0) * 60.0 <= _TOL_MIN
+        assert abs(he - (re_ - mid12) * 24.0) * 60.0 <= _TOL_MIN
+        assert _clock_diff(w["start"], (rs - mid12) * 24.0) <= _TOL_MIN
+        assert _clock_diff(w["end"], (re_ - mid12) * 24.0) <= _TOL_MIN
+    # Confirm the served gap window starts past sunrise(11-12)+24h and before sunrise(11-13).
+    assert (r12 + 1.0 - mid12) * 24.0 < hours12[1][0] < (r13 - mid12) * 24.0
+    assert abs(hours12[1][0] - (gap_ws - mid12) * 24.0) * 60.0 <= _TOL_MIN
+    assert abs(hours12[1][1] - (gap_we - mid12) * 24.0) * 60.0 <= _TOL_MIN
+
+    # And day 11-13 must NOT duplicate Mula's second Varjyam.
+    vj13 = _varjyam(out13)
+    hours13 = out13[muhurat.VARJYAM_HOURS_KEY]
+    assert len(vj13) == len(hours13) == len(ref_vj13) == 1
+    assert not any(
+        abs(hs - (gap_ws - mid13) * 24.0) * 60.0 <= 30.0
+        for hs, _ in hours13
+    )
+
+
+def test_next_sunrise_boundary_excludes_window_between_earlier_next_sunrise_and_24h():
+    """Symmetric check when sunrise moves EARLIER than +24 h.
+
+    At Reykjavik (64.15 N, -21.94, UTC+0) in April, sunrise moves earlier by
+    ~3.5 min/day. On 2027-04-10, sunrise(04-11) is ~06:19 while
+    sunrise(04-10)+24 h is ~06:22. Rohini's Amrita Gadiya (52 ghatis) opens at
+    ~06:21 -- strictly inside [sunrise(04-11), sunrise(04-10)+24h). Using
+    sunrise(D)+24h as the upper bound double-serves it on both days; using
+    sunrise(D+1) serves it on 2027-04-11 alone.
+    """
+    d10 = dt.date(2027, 4, 10)
+    d11 = dt.date(2027, 4, 11)
+    d12 = dt.date(2027, 4, 12)
+    r10 = _sun_event_ut(d10, REYKJAVIK, swe.CALC_RISE)
+    r11 = _sun_event_ut(d11, REYKJAVIK, swe.CALC_RISE)
+    r12 = _sun_event_ut(d12, REYKJAVIK, swe.CALC_RISE)
+    assert r11 < r10 + 1.0  # premise: sunrise shifts earlier than +24 h
+
+    _, ref_am10 = _ref_windows_in_span(r10, r11)
+    _, ref_am11 = _ref_windows_in_span(r11, r12)
+    overlap_windows = [(st, ws, we) for st, ws, we in ref_am11 if r11 <= ws < r10 + 1.0]
+    assert len(overlap_windows) == 1
+    assert overlap_windows[0][0] == 4  # Rohini
+
+    out10 = _served(d10, REYKJAVIK)
+    out11 = _served(d11, REYKJAVIK)
+    mid10 = _midnight_ut(d10, REYKJAVIK[2])
+    mid11 = _midnight_ut(d11, REYKJAVIK[2])
+
+    am10 = out10["amrita_periods"]
+    am11 = out11["amrita_periods"]
+    assert len(am10) == len(ref_am10) == 1
+    assert len(am11) == len(ref_am11) == 2
+    for w, (_, rs, re_) in zip(am10, ref_am10):
+        assert _clock_diff(w["start"], (rs - mid10) * 24.0) <= _TOL_MIN
+        assert _clock_diff(w["end"], (re_ - mid10) * 24.0) <= _TOL_MIN
+    for w, (_, rs, re_) in zip(am11, ref_am11):
+        assert _clock_diff(w["start"], (rs - mid11) * 24.0) <= _TOL_MIN
+        assert _clock_diff(w["end"], (re_ - mid11) * 24.0) <= _TOL_MIN
 
 
 # --------------------------------------------------------------------------- #

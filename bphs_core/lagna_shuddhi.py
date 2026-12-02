@@ -777,14 +777,15 @@ class _ScanDays:
     """The vaaras a scan of civil dates *first* .. *last* needs, for one place.
 
     An instant on those dates lies in the vaaras that begin on *first* - 1
-    (its pre-dawn hours) through *last*; their windows come from the days
-    *first* - 1 through *last* + 1, because the night windows of a day reach
-    into the next date and a Varjyam starting just before the next sunrise can
-    run up to ~1.8 hours past it into the following vaara (no further day can
-    reach a requested date). Hence two neighbouring days
-    are computed beyond the request -- and one of them can fail for the same
-    reasons as a requested day (a polar day frame), which then fails the scan,
-    naming that date.
+    (covering *first*'s pre-dawn hours) through *last*. Two neighbouring days
+    are therefore computed beyond the request -- *first* - 1 (whose night
+    windows reach into *first*, and whose late Varjyam can run up to ~1.8 hours
+    past *first*'s sunrise into *first*'s vaara; no earlier day can reach a
+    requested date) and *last* + 1 (because ``vaara(last)`` needs
+    ``sunrise(last + 1)`` as its exclusive upper bound, and its after-midnight
+    view reads *last* + 1's civil-date eclipse and Adhika Maasa flags). Either
+    neighbouring day can fail for the same reasons as a requested day (a polar
+    day frame), which then fails the scan, naming that date.
 
     Days are computed LAZILY, as the vaaras that need them are asked for, so
     the solo scan interleaves one day's computation with the scoring of the

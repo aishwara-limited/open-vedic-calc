@@ -328,6 +328,33 @@ class TestDayFrameSentinelIsNotAClock:
             m.compute_muhurat_for_day(PLACE, TARGET)
         assert exc.value.limb == "sunrise"
 
+    def test_out_of_range_next_sunrise_hours_raise(self, monkeypatch):
+        """A polar sentinel on tomorrow's sunrise (``jd + 1``, which closes
+        the Vedic day for Varjyam/Amrita and Tuesday's night Durmuhurtam) must
+        fail closed as the ``sunrise`` limb rather than silently serving 0
+        Varjyam and 0 Amrita windows."""
+        real = m.drik.sunrise
+        expected_jd = m.swe.julday(TARGET.year, TARGET.month, TARGET.day, 12.0)
+        expected_next_jd = expected_jd + 1.0
+        seen: list[float] = []
+        stubbed = False
+
+        def stub_next_sunrise(jd_arg, *a, **k):
+            nonlocal stubbed
+            seen.append(jd_arg)
+            if not stubbed and jd_arg == expected_next_jd:
+                stubbed = True
+                return [-59069099.0, "", 0.0]
+            return real(jd_arg, *a, **k)
+
+        monkeypatch.setattr(m.drik, "sunrise", stub_next_sunrise)
+        with pytest.raises(m.MuhurtaLimbError) as exc:
+            m.compute_muhurat_for_day(PLACE, TARGET)
+        assert stubbed is True
+        assert seen == [expected_jd, expected_next_jd]
+        assert exc.value.limb == "sunrise"
+        assert isinstance(exc.value.__cause__, ValueError)
+
     def test_out_of_range_moon_hours_degrade(self, monkeypatch):
         """The same sentinel on a supplementary limb degrades instead."""
         real = m.drik.moonrise
