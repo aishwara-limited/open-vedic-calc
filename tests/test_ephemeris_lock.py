@@ -86,6 +86,8 @@ def test_every_c_library_entry_point_is_serialized():
         # The tithi/karana/yoga at each candidate instant -- both of its Sun
         # and Moon reads under one hold.
         muhurat.panchanga_at_instant,
+        muhurat.nakshatra_span,
+        muhurat._nakshatra_spans_for_day,
         lagna_shuddhi._jd_for_local,
         lagna_shuddhi.compute_lagna_at_jd,
         lagna_shuddhi._score_instant,

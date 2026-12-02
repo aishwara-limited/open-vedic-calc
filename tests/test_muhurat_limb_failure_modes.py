@@ -139,9 +139,10 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
     "tithi": (RAISE, "tithi"),
     "karana": (RAISE, "karana"),
     # --- candidate-window sources: _candidate_minutes is built from these ---
+    # (Vijaya Muhurtha is derived directly from the required sunrise/sunset day
+    # frame as the 11th of the 15 day muhurtas, so it has no separate drik call.)
     "abhijit_muhurta": (RAISE, "abhijit_muhurta"),
     "brahma_muhurtha": (RAISE, "brahma_muhurtha"),
-    "vijaya_muhurtha": (RAISE, "vijaya_muhurtha"),
     "godhuli_muhurtha": (RAISE, "godhuli_muhurtha"),
     "nishita_muhurtha": (RAISE, "nishita_muhurtha"),
     "gauri_choghadiya": (RAISE, "chogadiya"),
@@ -164,8 +165,8 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
 # The limbs this module SOLVES from the ephemeris rather than reading from
 # ``drik`` (so the AST sweep above cannot see them). ``compute_muhurat_for_day``
 # calls ``_limb_end_hours`` once per panchanga end time, in this order, and
-# ``nakshatra_span`` once, for the Varjyam (and the Amrita window cut from the
-# same span).
+# ``_nakshatra_spans_for_day`` (via ``nakshatra_span``) for the Vedic day's
+# Varjyam and Amrita windows.
 SOLVED_END_TIMES = (
     "panchanga.tithi_end", "panchanga.nakshatra_end",
     "panchanga.yogam_end", "panchanga.karana_end",

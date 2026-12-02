@@ -114,22 +114,36 @@ def _event_ut(day, place, flag):
 
 @functools.lru_cache(maxsize=None)
 def _ref_star_windows(day: dt.date, place: tuple) -> tuple:
-    """(1-based star, varjyam windows, amrita window) in hours from local
-    midnight, for the star the Moon occupies at local noon."""
+    """(varjyam windows, amrita windows) in hours from local midnight of *day*
+    for every window whose START falls in the Vedic day [sunrise(day),
+    sunrise(day+1))."""
     tz = place[2]
     mid = _midnight_ut(day, tz)
-    noon = mid + 0.5
-    n = int(_moon(noon) // _SPAN)
-    start = _cross(_moon, n * _SPAN, noon - 1.5, noon)
-    end = _cross(_moon, ((n + 1) * _SPAN) % 360.0, noon, noon + 1.5)
-    dur = end - start
+    rise = _event_ut(day, place, swe.CALC_RISE)
+    next_rise = _event_ut(day + dt.timedelta(days=1), place, swe.CALC_RISE)
+    n = int(_moon(rise) // _SPAN)
+    start = _cross(_moon, n * _SPAN, rise - 1.5, rise)
+    end = _cross(_moon, ((n + 1) * _SPAN) % 360.0, rise, rise + 1.5)
+    spans = [(n, start, end)]
+    while end < next_rise:
+        n = (n + 1) % 27
+        start = end
+        end = _cross(_moon, ((n + 1) * _SPAN) % 360.0, start, start + 1.5)
+        spans.append((n, start, end))
 
-    def window(g):
-        return ((start + g / 60.0 * dur - mid) * 24.0,
-                (start + (g + 4) / 60.0 * dur - mid) * 24.0)
-
-    return (n + 1, tuple(window(g) for g in CLASSICAL_VARJYAM_GHATIS[n]),
-            window(CLASSICAL_AMRITA_GHATIS[n]))
+    vj = []
+    am = []
+    for idx, st, ex in spans:
+        dur = ex - st
+        for g in CLASSICAL_VARJYAM_GHATIS[idx]:
+            ws = st + g / 60.0 * dur
+            if rise <= ws < next_rise:
+                vj.append(((ws - mid) * 24.0, (st + (g + 4) / 60.0 * dur - mid) * 24.0))
+        ga = CLASSICAL_AMRITA_GHATIS[idx]
+        ws = st + ga / 60.0 * dur
+        if rise <= ws < next_rise:
+            am.append(((ws - mid) * 24.0, (st + (ga + 4) / 60.0 * dur - mid) * 24.0))
+    return tuple(vj), tuple(am)
 
 
 def _mins(hhmm: str) -> int:
@@ -182,30 +196,36 @@ def test_varjyam_colombo_2026_01_02_is_the_mrigashira_tyajya():
     """Worked example. The Moon enters Mrigashira (53 deg 20 min) at about
     22:48 on 2026-01-01 and leaves at about 20:04 on 01-02, 21.26 h. Its tyajya
     begins 14 ghatis in and lasts 4: 21.26 * 14/60 = 4.96 h after entry, so
-    03:46, for 21.26 * 4/60 = 1.42 h, to 05:11. The library served 11:11-14:03
-    (171 minutes) because it took the star's start as -22.81 h."""
-    out = _served(dt.date(2026, 1, 2), COLOMBO)
-    vj = _varjyam(out)
-    assert [(w["start"], w["end"]) for w in vj] == [("03:46", "05:11")]
-    n, ref_vj, ref_am = _ref_star_windows(dt.date(2026, 1, 2), COLOMBO)
-    assert n == 5
-    assert _clock_diff(vj[0]["start"], ref_vj[0][0]) <= _TOL_MIN
-    assert _clock_diff(vj[0]["end"], ref_vj[0][1]) <= _TOL_MIN
-    # Amrita Gadiya: 38 ghatis in -> 21.26 * 38/60 = 13.46 h after 22:48.
-    am = out["amrita_periods"]
+    03:46 to 05:11 on 01-02 -- BEFORE 01-02's sunrise (~06:25), so it belongs
+    to 2026-01-01's Vedic day alongside Rohini's tyajya. The library served
+    11:11-14:03 (171 minutes) because it took the star's start as -22.81 h.
+    Mrigashira's Amrita Gadiya (38 ghatis in, ~12:16-13:41 on 01-02) falls
+    after 01-02's sunrise and is served on 2026-01-02."""
+    out1 = _served(dt.date(2026, 1, 1), COLOMBO)
+    vj1 = _varjyam(out1)
+    assert ("03:46", "05:11") in [(w["start"], w["end"]) for w in vj1]
+    ref_vj1, _ = _ref_star_windows(dt.date(2026, 1, 1), COLOMBO)
+    assert len(vj1) == len(ref_vj1)
+    for w, (rs, re_) in zip(vj1, ref_vj1):
+        assert _clock_diff(w["start"], rs) <= _TOL_MIN
+        assert _clock_diff(w["end"], re_) <= _TOL_MIN
+    # Amrita Gadiya: 38 ghatis in -> 21.26 * 38/60 = 13.46 h after 22:48 -> 12:16 on 01-02.
+    out2 = _served(dt.date(2026, 1, 2), COLOMBO)
+    _, ref_am2 = _ref_star_windows(dt.date(2026, 1, 2), COLOMBO)
+    am = out2["amrita_periods"]
     assert [w["label"] for w in am] == ["Amrita Gadiya"]
-    assert _clock_diff(am[0]["start"], ref_am[0]) <= _TOL_MIN
-    assert _clock_diff(am[0]["end"], ref_am[1]) <= _TOL_MIN
+    assert _clock_diff(am[0]["start"], ref_am2[0][0]) <= _TOL_MIN
+    assert _clock_diff(am[0]["end"], ref_am2[0][1]) <= _TOL_MIN
     assert am[0]["start"] in ("12:16", "12:17")
 
 
 def test_a_mula_day_serves_both_varjyam_windows():
-    """2027-01-06, Colombo: the noon star is Mula, whose tyajya falls at 20 AND
-    56 ghatis. The library returned both and the engine served only the first
-    (12:07-13:55); the second, 04:20-06:08 on the next morning, was dropped."""
+    """2027-01-06, Colombo: both of Mula's tyajya windows (20 and 56 ghatis)
+    start inside 2027-01-06's Vedic day (12:07-13:55 and 04:20-06:08 next
+    morning before sunrise). The library returned both and the old engine
+    served only the first; the second was dropped."""
     out = _served(dt.date(2027, 1, 6), COLOMBO)
-    n, ref_vj, _ = _ref_star_windows(dt.date(2027, 1, 6), COLOMBO)
-    assert n == 19
+    ref_vj, _ = _ref_star_windows(dt.date(2027, 1, 6), COLOMBO)
     vj = _varjyam(out)
     assert len(vj) == 2
     for w, (s, e) in zip(vj, ref_vj):
@@ -230,18 +250,21 @@ def test_varjyam_and_amrita_match_the_ephemeris_through_the_year(place):
     for k in range(0, 365, 9):
         day = dt.date(2026, 1, 1) + dt.timedelta(days=k)
         out = _served(day, place)
-        _, ref_vj, ref_am = _ref_star_windows(day, place)
+        ref_vj, ref_am = _ref_star_windows(day, place)
         vj = _varjyam(out)
         if len(vj) != len(ref_vj):
-            bad.append((day, "count", len(vj)))
+            bad.append((day, "vj_count", len(vj), len(ref_vj)))
             continue
         for w, (s, e) in zip(vj, ref_vj):
             if max(_clock_diff(w["start"], s), _clock_diff(w["end"], e)) > _TOL_MIN:
                 bad.append((day, "varjyam", w["start"], w["end"]))
-        am = out["amrita_periods"][0]
-        if max(_clock_diff(am["start"], ref_am[0]),
-               _clock_diff(am["end"], ref_am[1])) > _TOL_MIN:
-            bad.append((day, "amrita", am["start"], am["end"]))
+        am = out["amrita_periods"]
+        if len(am) != len(ref_am):
+            bad.append((day, "am_count", len(am), len(ref_am)))
+            continue
+        for w, (s, e) in zip(am, ref_am):
+            if max(_clock_diff(w["start"], s), _clock_diff(w["end"], e)) > _TOL_MIN:
+                bad.append((day, "amrita", w["start"], w["end"]))
     assert bad == []
 
 
@@ -262,7 +285,7 @@ def test_a_surgery_scan_vetoes_the_second_mula_window(monkeypatch):
     monkeypatch.setattr(ls, "_score_instant", spy)
     ls.scan_lagna_shuddhi(lat, lon, tz, None, None, "2027-01-07", "2027-01-07",
                           activity="surgery", step_seconds=300)
-    _, ref_vj, _ = _ref_star_windows(dt.date(2027, 1, 6), COLOMBO)
+    ref_vj, _ = _ref_star_windows(dt.date(2027, 1, 6), COLOMBO)
     s2, e2 = ref_vj[1]
     mid = _midnight_ut(dt.date(2027, 1, 6), tz)
     inside = 0

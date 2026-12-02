@@ -3,13 +3,14 @@ sunrise -- that actually contains it, and every window is placed on the civil
 date it falls on.
 
 The defect this pins: the night windows of civil date D (night chogadiya,
-Nishita, the night Vijaya muhurta, the night Durmuhurtam) run from D's sunset to
+Nishita, the night Durmuhurtam) run from D's sunset to
 D+1's sunrise, but the engine served them as bare HH:MM and the scan added
 their after-midnight minutes as candidates ON D. So "D 02:00" was scored with
 the chogadiya of the night that begins on the evening of D, although 02:00 on D
 lies in the night that began on the evening of D-1; its hora lord and weekday
 were likewise taken from D rather than from the vaara it belongs to. A Varjyam
-window that falls on the previous evening was folded onto D the same way.
+window falling after midnight (before the next sunrise) was folded onto D the
+same way.
 
 The classical rules this restores:
 
@@ -217,16 +218,16 @@ def _varjyam_abs(day: dt.date) -> list[tuple[float, float]]:
     return [(base + s * 60.0, base + e * 60.0) for s, e in hours]
 
 
-def _find_previous_evening_varjyam() -> tuple[dt.date, tuple[float, float]]:
-    """A day with a Varjyam window lying wholly on the PREVIOUS evening, and
-    that window."""
+def _find_post_midnight_varjyam() -> tuple[dt.date, tuple[float, float]]:
+    """A day with a Varjyam window lying wholly after midnight on the NEXT
+    civil date (before the next sunrise), and that window."""
     for i in range(3, 28):
         day = _EPOCH + dt.timedelta(days=i)
         base = i * 1440.0
         for s, e in _varjyam_abs(day):
-            if s < base - 120 and e - s > 60 and e < base:
+            if s >= base + 1440.0 and e - s > 60:
                 return day, (s, e)
-    raise AssertionError("no day with a Varjyam wholly on the previous evening")
+    raise AssertionError("no day with a Varjyam wholly after midnight")
 
 
 def test_surgery_scan_places_varjyam_on_the_date_it_falls_on(monkeypatch):
@@ -234,13 +235,13 @@ def test_surgery_scan_places_varjyam_on_the_date_it_falls_on(monkeypatch):
     pins only WHERE the scan places them -- on the date they fall on. Whether
     they are the classical Varjyam is pinned against the ephemeris in
     tests/test_muhurat_varjyam_end_times.py."""
-    frame, (s_f, e_f) = _find_previous_evening_varjyam()
-    prev = frame - dt.timedelta(days=1)
+    frame, (s_f, e_f) = _find_post_midnight_varjyam()
+    nxt = frame + dt.timedelta(days=1)
     windows = [w for k in range(-1, 4)
-               for w in _varjyam_abs(prev + dt.timedelta(days=k))]
+               for w in _varjyam_abs(frame + dt.timedelta(days=k))]
     calls = _spy(monkeypatch)
     ls.scan_lagna_shuddhi(
-        LAT, LON, TZ, None, None, prev.isoformat(), frame.isoformat(),
+        LAT, LON, TZ, None, None, frame.isoformat(), nxt.isoformat(),
         activity="surgery", step_seconds=300,
     )
     moved = 0
@@ -253,11 +254,11 @@ def test_surgery_scan_places_varjyam_on_the_date_it_falls_on(monkeypatch):
         assert c["detail"]["in_varjyam"] is bool(hits), (day, minutes)
         if hits:
             assert c["score"] == 0.0 and c["detail"]["hard_excluded"]
-        # An instant inside the frame day's own Varjyam, which falls on the
-        # civil date BEFORE that day: the case the old folding got wrong.
-        if s_f <= t < e_f and day == prev:
+        # An instant inside the frame day's own Varjyam, which falls after
+        # midnight on the NEXT civil date: the case the old folding got wrong.
+        if s_f <= t < e_f and day == nxt:
             moved += 1
-    assert moved >= 1, "premise: the previous-evening Varjyam was sampled"
+    assert moved >= 1, "premise: the post-midnight Varjyam was sampled"
 
 
 # --------------------------------------------------------------------------- #

@@ -330,7 +330,7 @@ class TestAuspiciousFallbacks:
     """
 
     @pytest.mark.parametrize("fn", [
-        "abhijit_muhurta", "brahma_muhurtha", "vijaya_muhurtha",
+        "abhijit_muhurta", "brahma_muhurtha",
         "godhuli_muhurtha", "nishita_muhurtha",
     ])
     def test_single_auspicious_failure_raises(self, monkeypatch, fn):
@@ -340,7 +340,7 @@ class TestAuspiciousFallbacks:
         assert exc.value.limb == fn
 
     def test_all_auspicious_failures_raise(self, monkeypatch):
-        for fn in ("abhijit_muhurta", "brahma_muhurtha", "vijaya_muhurtha",
+        for fn in ("abhijit_muhurta", "brahma_muhurtha",
                    "godhuli_muhurtha", "nishita_muhurtha"):
             monkeypatch.setattr(m.drik, fn, _raise)
         with pytest.raises(m.MuhurtaLimbError):

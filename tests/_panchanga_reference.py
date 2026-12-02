@@ -14,11 +14,10 @@ translation 1860; the same definitions every printed panchanga uses):
   The first half of Shukla Prathama is the fixed Kimstughna; the seven movable
   karanas Bava .. Vishti then repeat eight times (karanas 2-57); the last three
   halves are fixed karanas. KARANA_NAMES_60 types those three in the order of
-  current panchanga practice, Shakuni, Chatushpada, Naga -- the order the
-  engine serves -- and NOT in the order of Surya Siddhanta II.67 (Burgess),
-  which lists them Shakuni, Naga, Chatushpada. The two sources disagree on
-  karanas 59 and 60; this table pins the engine's choice, it does not settle
-  it.
+  current panchanga practice, Shakuni, Chatushpada, Naga -- the settled order
+  the engine serves (decision of 2026-11-26) so served names match standard
+  printed panchangas -- rather than the order of Surya Siddhanta II.67
+  (Burgess 1860), which lists them Shakuni, Naga, Chatushpada.
 * yoga    -- the SUM of the sidereal longitudes of Sun and Moon in parts of
   13 deg 20 min (800 arc-minutes); 27 yogas.
 * vaara   -- the weekday runs from sunrise to the next sunrise (the panchanga

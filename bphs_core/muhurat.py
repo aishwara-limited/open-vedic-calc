@@ -1,6 +1,7 @@
 import logging
 from contextlib import contextmanager
 from datetime import date as date_type
+from datetime import timedelta
 from typing import NamedTuple
 
 import swisseph as swe
@@ -160,9 +161,12 @@ def _event_hours(raw: object) -> float:
 # The internal (never served) key under which compute_muhurat_for_day hands the
 # electional scan the float hours from local midnight of each Varjyam window it
 # serves: a tuple of ``(start, end)`` pairs, one per window and in served order
-# (two on a Mula day). Every other window the scan reads has a placement fixed
-# by its definition (see lagna_shuddhi._place_day_windows); Varjyam's is not,
-# because it is a slice of a nakshatra rather than of the day.
+# (0 to 3 per Vedic day: 0 when neighbouring stars' windows fall outside this
+# vaara; 3 when Mula's two windows plus Purva Ashadha's window all start within
+# one ~24 h vaara near perigee). Every other window the scan reads has a
+# placement fixed by its definition (see lagna_shuddhi._place_day_windows);
+# Varjyam is carried as exact float hours so post-midnight pre-sunrise windows
+# (and any synthetic payload with negative hours) place unambiguously.
 VARJYAM_HOURS_KEY = "_varjyam_hours"
 
 # Named on the day-frame errors so a polar request is diagnosable from the
@@ -194,6 +198,15 @@ KARANAS = [
     "Bava", "Balava", "Kaulava", "Taitila", "Gara", "Vanija", "Vishti"
 ]
 
+# Fixed (sthira) karanas in the 1st and 58th-60th half-tithis.
+# Surya Siddhanta II.67 (Burgess 1860) lists the four fixed karanas from the
+# second half of Krishna Chaturdashi as Shakuni, Naga, Chatushpada, Kimstughna
+# (Naga 59th, Chatushpada 60th), whereas standard modern panchangas (Drik
+# Panchang, Muhurta Chintamani / Ramakumar practice) assign Chatushpada to the
+# 59th half-tithi (first half of Amavasya) and Naga to the 60th (second half of
+# Amavasya). Settled 2026-11-26: keep current panchanga practice (Shakuni,
+# Chatushpada, Naga) so served names match printed panchangas and existing
+# callers.
 FIXED_KARANAS = {
     1: "Kimstughna",
     58: "Shakuni",
@@ -375,14 +388,14 @@ def panchanga_from_longitudes(sun_sid: float, moon_sid: float) -> InstantPanchan
     * karana -- the elongation in parts of 6 degrees, half a tithi; 60 to the
       month: the fixed Kimstughna, the seven movable karanas Bava .. Vishti
       eight times over, then three more fixed karanas (``get_karana_name``).
-      The engine names those three in the order of current panchanga
-      practice -- Shakuni, Chatushpada, Naga -- which is NOT the order of the
-      text cited here: Surya Siddhanta II.67 (Burgess) lists the fixed
-      karanas, from the latter half of the dark fourteenth, as Shakuni, Naga,
-      Chatushpada, Kimstughna, putting Naga before Chatushpada. The two
-      sources disagree on the 59th and 60th karanas of the month; which one
-      to serve is an open decision, and until it is taken the engine keeps
-      the order it has always served (``FIXED_KARANAS``).
+      The engine names the 58th-60th half-tithis in the order of current
+      panchanga practice -- Shakuni, Chatushpada, Naga -- rather than the order
+      of Surya Siddhanta II.67 (Burgess 1860), which lists them from the latter
+      half of Krishna Chaturdashi as Shakuni, Naga, Chatushpada, Kimstughna
+      (putting Naga 59th and Chatushpada 60th). Current panchanga practice is
+      used (settled 2026-11-26) so served karana names agree with standard
+      printed panchangas (e.g. Drik Panchang) and existing callers
+      (``FIXED_KARANAS``).
     * yoga   -- the SUM of the two sidereal longitudes in parts of 13 deg 20 min
       (800 arc-minutes); 27 yogas.
 
@@ -577,18 +590,74 @@ AMRITA_GHATIS: tuple[int, ...] = (
 )
 
 
-def _star_windows(entry: float, leave: float, ghatis: tuple[int, ...],
-                  midnight_utc: float) -> tuple[tuple[float, float], ...]:
-    """One ``(start, end)`` per opening in *ghatis*, as float hours from local
-    midnight (negative on the previous evening, 24 or more after the coming
-    midnight), for a star the Moon enters at UTC JD *entry* and leaves at
-    *leave*."""
-    ghati = (leave - entry) / STAR_GHATIS
-    return tuple(
-        ((entry + g * ghati - midnight_utc) * 24.0,
-         (entry + (g + WINDOW_GHATIS) * ghati - midnight_utc) * 24.0)
-        for g in ghatis
-    )
+_AMRITA_GHATI_TUPLES: tuple[tuple[int, ...], ...] = tuple(
+    (g,) for g in AMRITA_GHATIS
+)
+
+
+def _local_hours_to_utc_jd(d: date_type, local_hours: float, tz: float) -> float:
+    """UTC Julian Day for *local_hours* after local midnight on *d* at *tz*.
+
+    Shared by today's sunrise and tomorrow's sunrise so that day D's closing
+    boundary and day D+1's opening boundary compute the bit-identical float.
+    """
+    return swe.julday(d.year, d.month, d.day, 0.0) + (local_hours - tz) / 24.0
+
+
+@utils.serialized_ephemeris
+def _nakshatra_spans_for_day(
+    jd_start_utc: float, jd_end_utc: float,
+) -> tuple[tuple[int, float, float], ...]:
+    """Every nakshatra ``(star, entry, exit)`` active during
+    ``[jd_start_utc, jd_end_utc)``, in chronological order.
+
+    Because every Varjyam and Amrita Gadiya window lies strictly inside its
+    star's ``[entry, exit]`` span, walking forward from the star in force at
+    *jd_start_utc* until ``exit >= jd_end_utc`` captures every star that can
+    contribute a window to the day -- including a Kshaya nakshatra (a fast
+    star that contains no local noon, or no sunrise).
+    """
+    star, entry, leave = nakshatra_span(jd_start_utc)
+    spans = [(star, entry, leave)]
+    while leave < jd_end_utc:
+        star = (star % 27) + 1
+        entry = leave
+        leave = _solve_crossing(
+            _moon_longitude, (star * _NAK_SPAN) % 360.0,
+            entry, entry + _LIMB_SEARCH_DAYS,
+        )
+        spans.append((star, entry, leave))
+    return tuple(spans)
+
+
+def _star_windows_in_span(
+    spans: tuple[tuple[int, float, float], ...],
+    table: tuple[tuple[int, ...], ...],
+    jd_start_utc: float,
+    jd_end_utc: float,
+    midnight_utc: float,
+) -> tuple[tuple[float, float], ...]:
+    """Every ``(start_hours, end_hours)`` from *midnight_utc* for windows
+    whose START instant falls in the half-open day ``[jd_start_utc, jd_end_utc)``.
+
+    Because consecutive Vedic days partition time as contiguous half-open
+    intervals ``[sunrise(D), sunrise(D+1))``, assigning each window by its
+    start instant guarantees every window of every nakshatra is served on
+    EXACTLY ONE day (zero dropped on Kshaya stars, zero duplicated across
+    adjacent days -- including across DST transitions).
+    """
+    out: list[tuple[float, float]] = []
+    for star, entry, leave in spans:
+        ghati = (leave - entry) / STAR_GHATIS
+        for g in table[star - 1]:
+            w_start = entry + g * ghati
+            if jd_start_utc <= w_start < jd_end_utc:
+                w_end = entry + (g + WINDOW_GHATIS) * ghati
+                out.append((
+                    (w_start - midnight_utc) * 24.0,
+                    (w_end - midnight_utc) * 24.0,
+                ))
+    return tuple(out)
 
 
 def _is_eclipse_day(target_date: date_type, place: drik.Place) -> bool:
@@ -734,6 +803,7 @@ def compute_muhurat_for_day(
     with _require("sunrise", target_date, "muhurat_sunrise_failed", _DAY_FRAME_HINT):
         sr_hours = _event_hours(drik.sunrise(jd, place)[0])
         sr = float_hours_to_hhmm(sr_hours)
+        next_sr_hours = _event_hours(drik.sunrise(jd + 1, place)[0])
     with _require("sunset", target_date, "muhurat_sunset_failed", _DAY_FRAME_HINT):
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
         ss = float_hours_to_hhmm(ss_hours)
@@ -762,7 +832,10 @@ def compute_muhurat_for_day(
     # timezone itself) and ``jd_rise_utc`` the true UTC one for the direct
     # longitude reads — the same two-JD discipline as ``jd``/``jd_utc`` above.
     jd_rise = swe.julday(y, m, d, sr_hours)
-    jd_rise_utc = jd_rise - place.timezone / 24.0
+    jd_rise_utc = _local_hours_to_utc_jd(target_date, sr_hours, place.timezone)
+    jd_next_rise_utc = _local_hours_to_utc_jd(
+        target_date + timedelta(days=1), next_sr_hours, place.timezone,
+    )
     # Local midnight as a UTC Julian Day: every solved boundary below is served
     # as float hours after it.
     midnight_utc = jd_utc - 0.5
@@ -885,11 +958,19 @@ def compute_muhurat_for_day(
         bm = drik.brahma_muhurtha(jd, place)
         auspicious.append({"start": float_hours_to_hhmm(bm[0]), "end": float_hours_to_hhmm(bm[1]), "label": "Brahma Muhurtha"})
 
-    with _require("vijaya_muhurtha", target_date, "muhurat_vijaya_failed", _AUSPICIOUS_HINT):
-        vm = drik.vijaya_muhurtha(jd, place)
-        # vm is double tuple: ((day_start, day_end), (night_start, night_end))
-        auspicious.append({"start": float_hours_to_hhmm(vm[0][0]), "end": float_hours_to_hhmm(vm[0][1]), "label": "Vijaya Muhurtha (Day)"})
-        auspicious.append({"start": float_hours_to_hhmm(vm[1][0]), "end": float_hours_to_hhmm(vm[1][1]), "label": "Vijaya Muhurtha (Night)"})
+    # Vijaya Muhurtha is the 11th of the 15 daytime muhurtas (sunrise to
+    # sunset, 10/15 to 11/15 of the daytime), as published by daily panchangas
+    # (Drik Panchang). The library's ``drik.vijaya_muhurtha`` returned noon and
+    # midnight +/- 1 ghati, duplicating Abhijit and Nishita. No night Vijaya
+    # Muhurtha is served (classical muhurta texts and Drik Panchang publish
+    # Vijaya as a daytime muhurta only). Derived from the already-required
+    # sunrise/sunset day frame, so it carries no separate failure of its own.
+    day_hours = ss_hours - sr_hours
+    auspicious.append({
+        "start": float_hours_to_hhmm(sr_hours + day_hours * 10 / 15),
+        "end": float_hours_to_hhmm(sr_hours + day_hours * 11 / 15),
+        "label": "Vijaya Muhurtha",
+    })
 
     with _require("godhuli_muhurtha", target_date, "muhurat_godhuli_failed", _AUSPICIOUS_HINT):
         gm = drik.godhuli_muhurtha(jd, place)
@@ -957,36 +1038,41 @@ def compute_muhurat_for_day(
                 # London served 22:15-22:46 on 2026-12-08 for a muhurta that
                 # runs to 23:20, and 23:15-00:21 on 2026-06-16 for one that
                 # ends at 23:46. Its start is kept; its end is the muhurta's.
-                night_hours = 24.0 + _event_hours(drik.sunrise(jd + 1, place)[0]) - ss_hours
+                night_hours = 24.0 + next_sr_hours - ss_hours
                 dm2_end = float_hours_to_hhmm(ss_hours + night_hours * 7 / 15)
             inauspicious.append({"start": dm[2][:5], "end": dm2_end, "label": "Durmuhurtam Period 2"})
 
     with _require("varjyam", target_date, "muhurat_varjyam_failed", _VETO_HINT):
-        # The windows of the nakshatra the Moon occupies at local noon, cut
-        # from that star's SOLVED entry and exit (nakshatra_span) with the
-        # tyajya table above. Mula has two, and each is served and vetoed.
+        # Every Varjyam window whose START instant falls in this Vedic day
+        # [sunrise(D), sunrise(D+1)), across every nakshatra active during it
+        # (including Kshaya nakshatras that contain no local noon or no
+        # sunrise). A Vedic day serves 0 to 3 Varjyam windows (3 when Mula's
+        # two windows plus Purva Ashadha's window all start within one ~24 h
+        # vaara near perigee), and the half-open sunrise-to-next-sunrise
+        # partition guarantees no window is ever dropped or served twice across
+        # adjacent days.
         #
-        # Float hours from this date's local midnight: a slice of the noon
-        # star can lie on the PREVIOUS evening (negative hours) or after the
-        # coming midnight (24 or more). The served HH:MM cannot say which date
-        # it is on, so the unrendered pairs are kept for the scan below, one
-        # per served window and in served order.
-        star, star_entry, star_exit = nakshatra_span(jd_utc)
-        varjyam_hours = _star_windows(
-            star_entry, star_exit, VARJYAM_GHATIS[star - 1], midnight_utc,
+        # Float hours from this date's local midnight (in [sr_hours,
+        # 24 + next_sr_hours)): windows starting after midnight exceed 24, so
+        # the unrendered pairs are kept for the scan below, one per served
+        # window and in served order.
+        day_spans = _nakshatra_spans_for_day(jd_rise_utc, jd_next_rise_utc)
+        varjyam_hours = _star_windows_in_span(
+            day_spans, VARJYAM_GHATIS, jd_rise_utc, jd_next_rise_utc, midnight_utc,
         )
         for v_start, v_end in varjyam_hours:
             inauspicious.append({"start": float_hours_to_hhmm(v_start), "end": float_hours_to_hhmm(v_end), "label": "Varjyam"})
 
     # 7. Amrita Gadiya — served for display only (zero reads in the scan
-    # pipeline: it is neither a veto nor a candidate-window source). It is cut
-    # from the same solved star span as the Varjyam above, with the amrita
-    # table, so it has no failure of its own: a span that cannot be solved has
-    # already raised as the Varjyam limb.
+    # pipeline: it is neither a veto nor a candidate-window source). Cut from
+    # the same solved day spans as the Varjyam above (0 to 2 windows per Vedic
+    # day, matching the half-open [sunrise(D), sunrise(D+1)) partition), so it
+    # has no failure of its own: a span that cannot be solved has already
+    # raised as the Varjyam limb.
     amrita = [
         {"start": float_hours_to_hhmm(a_start), "end": float_hours_to_hhmm(a_end), "label": "Amrita Gadiya"}
-        for a_start, a_end in _star_windows(
-            star_entry, star_exit, (AMRITA_GHATIS[star - 1],), midnight_utc,
+        for a_start, a_end in _star_windows_in_span(
+            day_spans, _AMRITA_GHATI_TUPLES, jd_rise_utc, jd_next_rise_utc, midnight_utc,
         )
     ]
 
