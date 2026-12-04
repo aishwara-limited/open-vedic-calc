@@ -39,9 +39,13 @@ without a classification fails here rather than shipping silent.
 """
 import ast
 import datetime as dt
+import hashlib
+import json
+import logging
 import pathlib
 
 import pytest
+import swisseph as swe
 
 from bphs_core import muhurat as m
 from bphs_core import utils
@@ -647,3 +651,230 @@ class TestEventHoursValidator:
         stray flag would otherwise validate as hour 1."""
         with pytest.raises(TypeError):
             m._event_hours(bad)
+
+
+# ---------------------------------------------------------------------------
+# The polar-circle rising-sign edge (panchaka limb, both hemispheres)
+# ---------------------------------------------------------------------------
+
+# Measured with the single-threaded polar sweep across latitudes +-60..+-89,
+# three longitudes and 16 dates covering 2026 (plus full 365-day daily scans at
+# +66.8 and -66.8 and 40-step bisections across 1800..2399):
+#   python -u .claude/tmp/polar_sweep.py
+#
+# Classical rising-sign times (Surya Siddhanta III.42-45:
+# sin(cara) = tan(delta) * tan(phi)) exist for the whole ecliptic
+# (|delta| <= eps) iff |phi| < 90 - eps. At and beyond the true polar circle
+# (66.532689 deg on 1800-01-02, 66.561592 deg on 2026-03-20, 66.611196 deg on
+# 2399-12-01), a cap of the ecliptic never sets and the opposite cap never
+# rises: the eastern horizon no longer traverses all twelve signs in order, so
+# the rising-sign table behind drik.panchaka_rahitha (udhaya_lagna_muhurtha)
+# does not exist. On days outside the solstice polar-day/night windows (332 of
+# 365 days at +-66.8 in 2026), sunrise and sunset exist and the day frame used
+# to run every limb before failing late at drik.panchaka_rahitha with an opaque
+# swisseph.Error from drik.ascendant's Placidus call.
+_POLAR_EDGE_TABLE: tuple[tuple[float, dt.date, str], ...] = (
+    # Equatorward of the polar circle (both hemispheres + equator): served.
+    (0.0, dt.date(2026, 3, 20), "ok"),
+    (60.0, dt.date(2026, 3, 20), "ok"),
+    (-60.0, dt.date(2026, 3, 20), "ok"),
+    (65.0, dt.date(2026, 3, 20), "ok"),
+    (-65.0, dt.date(2026, 3, 20), "ok"),
+    # At/beyond the polar circle on days with real sunrise/sunset: early named
+    # panchaka edge (both hemispheres, winter/equinox/autumn dates).
+    (66.57, dt.date(2026, 3, 20), "panchaka_polar"),
+    (-66.57, dt.date(2026, 3, 20), "panchaka_polar"),
+    (66.8, dt.date(2026, 1, 15), "panchaka_polar"),
+    (66.8, dt.date(2026, 3, 20), "panchaka_polar"),
+    (-66.8, dt.date(2026, 7, 15), "panchaka_polar"),
+    (-66.8, dt.date(2026, 9, 22), "panchaka_polar"),
+    (70.0, dt.date(2026, 3, 20), "panchaka_polar"),
+    (-70.0, dt.date(2026, 9, 22), "panchaka_polar"),
+    (78.0, dt.date(2026, 3, 20), "panchaka_polar"),
+    (-78.0, dt.date(2026, 9, 22), "panchaka_polar"),
+    # Polar day and polar night around the solstices: sunrise day frame still
+    # raises first (both hemispheres).
+    (66.8, dt.date(2026, 6, 21), "sunrise"),
+    (66.8, dt.date(2026, 12, 21), "sunrise"),
+    (-66.8, dt.date(2026, 6, 21), "sunrise"),
+    (-66.8, dt.date(2026, 12, 21), "sunrise"),
+    (78.0, dt.date(2026, 6, 21), "sunrise"),
+    (-78.0, dt.date(2026, 12, 21), "sunrise"),
+)
+
+# Canonical JSON SHA-256 of the served DayMuhurat payload (all wire keys,
+# excluding the internal VARJYAM_HOURS_KEY) captured on untouched base 27dfd08
+# and verified byte-identical under both Swiss data files and Moshier fallback.
+_BASE_WIRE_SHA256: dict[tuple[float, float, float, dt.date], str] = {
+    (60.0, 15.0, 1.0, dt.date(2026, 3, 20)): (
+        "099b8641eba9c24d6d2ce20b0d511cd7b090a6394dfe8821b7c4f261a4b13fa3"
+    ),
+    (0.0, 0.0, 0.0, dt.date(2026, 3, 20)): (
+        "880e26748a372fda0e81613381dfdc43b1cd8e12f05fe4733b18229988ab7247"
+    ),
+}
+
+
+class TestPolarCircleRisingSignEdge:
+    """At and beyond the polar circle (``|lat| >= 90 - true_obliquity``), the
+    rising-sign table behind the panchaka-rahita veto does not exist.
+
+    Detection runs up front in the day frame (immediately after sunrise/sunset)
+    from the engine's own geometry (``utils.sidereal_houses(..., b"P")``) —
+    never from a hard-coded latitude constant — keeping ``MuhurtaLimbError``
+    and the ``panchaka`` limb name intact while naming the edge honestly and
+    skipping every expensive limb.
+    """
+
+    @pytest.mark.parametrize("lat,target_date,expected", _POLAR_EDGE_TABLE)
+    def test_measured_edge_table_both_hemispheres(self, lat, target_date, expected):
+        place = utils.make_place(f"Edge_{lat}", lat, 15.0, 1.0)
+        if expected == "ok":
+            out = m.compute_muhurat_for_day(place, target_date)
+            assert out["panchaka_free"] in (True, False)
+            assert out["degraded"] is False
+        elif expected == "sunrise":
+            with pytest.raises(m.MuhurtaLimbError) as exc:
+                m.compute_muhurat_for_day(place, target_date)
+            assert exc.value.limb == "sunrise"
+            assert "polar day/night" in str(exc.value).lower()
+        elif expected == "panchaka_polar":
+            with pytest.raises(m.MuhurtaLimbError) as exc:
+                m.compute_muhurat_for_day(place, target_date)
+            assert exc.value.limb == "panchaka"
+            assert exc.value.hint == m._POLAR_RISING_SIGN_HINT
+            msg = str(exc.value).lower()
+            assert "polar circle" in msg
+            assert "rising-sign" in msg
+            assert isinstance(exc.value.__cause__, ValueError)
+            assert isinstance(exc.value.__cause__.__cause__, swe.Error)
+        else:
+            pytest.fail(f"unexpected table expectation: {expected!r}")
+
+    @pytest.mark.parametrize(
+        "target_date",
+        [dt.date(1800, 1, 2), dt.date(2026, 3, 20), dt.date(2399, 12, 1)],
+    )
+    @pytest.mark.parametrize("sign", [1.0, -1.0])
+    def test_probe_matches_true_obliquity_polar_circle_across_served_span(
+        self, target_date, sign
+    ):
+        """Derive ``90 - true_obliquity`` at test time and prove the guard flips
+        at that exact geometric circle (not a hard-coded constant) in both
+        hemispheres across the entire served scan span."""
+        jd_utc = swe.julday(target_date.year, target_date.month, target_date.day, 12.0)
+        true_eps = swe.calc_ut(jd_utc, swe.ECL_NUT)[0][0]
+        circle = 90.0 - true_eps
+
+        inside = utils.make_place("Inside", sign * (circle - 1e-4), 15.0, 1.0)
+        m._require_rising_sign_table(jd_utc, inside)
+
+        outside = utils.make_place("Outside", sign * (circle + 1e-4), 15.0, 1.0)
+        with pytest.raises(ValueError, match="polar circle") as exc:
+            m._require_rising_sign_table(jd_utc, outside)
+        assert "rising-sign" in str(exc.value).lower()
+        assert isinstance(exc.value.__cause__, swe.Error)
+
+    @pytest.mark.parametrize(
+        "lat,target_date",
+        [(66.8, dt.date(2026, 1, 15)), (-66.8, dt.date(2026, 7, 15))],
+    )
+    def test_polar_panchaka_raises_early_before_expensive_limbs_and_logs(
+        self, monkeypatch, caplog, lat, target_date
+    ):
+        """Once sunrise/sunset pass at a polar-circle latitude, the guard must
+        stop immediately — zero calls to tithi, karana, chogadiya, Rahu Kala,
+        panchaka_rahitha, eclipse or Adhika Maasa — and log its named event."""
+        called: list[str] = []
+        for attr in (
+            "tithi",
+            "karana",
+            "gauri_choghadiya",
+            "raahu_kaalam",
+            "panchaka_rahitha",
+            "lunar_month",
+            "next_solar_eclipse",
+        ):
+            def _forbid(*_a, _name=attr, **_k):
+                called.append(_name)
+                raise AssertionError(f"expensive limb {_name} ran past polar guard")
+
+            monkeypatch.setattr(m.drik, attr, _forbid)
+
+        place = utils.make_place("PolarEarly", lat, 15.0, 1.0)
+        with caplog.at_level(logging.ERROR, logger="bphs_core.muhurat"):
+            with pytest.raises(m.MuhurtaLimbError) as exc:
+                m.compute_muhurat_for_day(place, target_date)
+
+        assert exc.value.limb == "panchaka"
+        assert exc.value.hint == m._POLAR_RISING_SIGN_HINT
+        assert called == []
+        assert any(
+            "muhurat_panchaka_polar_circle" in rec.message for rec in caplog.records
+        )
+
+    def test_probe_uses_utc_jd_not_local_jd(self, monkeypatch):
+        """``utils.sidereal_houses`` expects UTC JD (``jd_utc``), not the local
+        pyjhora ``jd``."""
+        seen_jds: list[float] = []
+        real = utils.sidereal_houses
+
+        def _spy(jd_u, lat, lon, hsys):
+            seen_jds.append(jd_u)
+            return real(jd_u, lat, lon, hsys)
+
+        monkeypatch.setattr(utils, "sidereal_houses", _spy)
+        place = utils.make_place("TzCheck", 66.8, 80.0, 5.5)
+        target = dt.date(2026, 3, 20)
+        expected_jd_utc = swe.julday(2026, 3, 20, 12.0 - 5.5)
+
+        with pytest.raises(m.MuhurtaLimbError) as exc:
+            m.compute_muhurat_for_day(place, target)
+        assert exc.value.limb == "panchaka"
+        assert seen_jds == [pytest.approx(expected_jd_utc, abs=1e-9)]
+
+    def test_unexpected_house_error_is_not_mislabelled_as_polar_circle(self, monkeypatch):
+        """A non-``swisseph.Error`` raised by ``utils.sidereal_houses`` must not
+        be swallowed into a polar-circle message."""
+        def _boom(*_a, **_k):
+            raise RuntimeError("unexpected house failure")
+
+        monkeypatch.setattr(utils, "sidereal_houses", _boom)
+        with pytest.raises(RuntimeError, match="unexpected house failure"):
+            m.compute_muhurat_for_day(PLACE, TARGET)
+
+    @pytest.mark.parametrize(
+        "lat,lon,tz,target_date",
+        list(_BASE_WIRE_SHA256.keys()),
+    )
+    def test_served_latitudes_are_byte_for_byte_unchanged_against_base_capture(
+        self, lat, lon, tz, target_date
+    ):
+        """Latitudes the engine already serves (60 N and 0) produce the exact
+        same served wire payload byte-for-byte as the untouched base capture."""
+        place = utils.make_place("Served", lat, lon, tz)
+        out = m.compute_muhurat_for_day(place, target_date)
+        wire = {k: v for k, v in out.items() if k != m.VARJYAM_HOURS_KEY}
+        raw = json.dumps(wire, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        assert hashlib.sha256(raw).hexdigest() == _BASE_WIRE_SHA256[(lat, lon, tz, target_date)]
+
+    @pytest.mark.parametrize(
+        "place,target_date",
+        [
+            (PLACE, TARGET),
+            (utils.make_place("North60", 60.0, 15.0, 1.0), dt.date(2026, 3, 20)),
+        ],
+    )
+    def test_monkeypatched_library_failure_at_normal_latitude_keeps_generic_error(
+        self, monkeypatch, place, target_date
+    ):
+        """At a latitude inside the polar circle, a library failure inside
+        ``drik.panchaka_rahitha`` still surfaces the generic panchaka error,
+        not the polar-circle message."""
+        _patch_first_failure(monkeypatch, "panchaka_rahitha")
+        with pytest.raises(m.MuhurtaLimbError) as exc:
+            m.compute_muhurat_for_day(place, target_date)
+        assert exc.value.limb == "panchaka"
+        assert exc.value.hint == "the panchaka-rahita veto could not be computed"
+        assert "polar circle" not in str(exc.value).lower()
+        assert isinstance(exc.value.__cause__, RuntimeError)

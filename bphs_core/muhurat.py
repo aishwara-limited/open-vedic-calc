@@ -158,6 +158,36 @@ def _event_hours(raw: object) -> float:
     return hours
 
 
+def _require_rising_sign_table(jd_utc: float, place: drik.Place) -> None:
+    """Verify the twelve rising signs are defined at *place* on *jd_utc*.
+
+    Classical rising-sign times (Surya Siddhanta III.42-45, ascensional
+    difference ``sin(cara) = tan(delta) * tan(phi)``) exist across the whole
+    ecliptic (``|delta| <= eps``) iff ``|phi| < 90 - eps``, strictly
+    equatorward of the polar circles. At and beyond ``|phi| = 90 - eps``
+    (measured at 66.532689 deg on 1800-01-02, 66.561592 deg on 2026-03-20, and
+    66.611196 deg on 2399-12-01), a cap of the ecliptic never sets and the
+    opposite cap never rises: the eastern horizon no longer traverses all
+    twelve signs in order, so the rising-sign table behind
+    ``drik.panchaka_rahitha`` (``udhaya_lagna_muhurtha``) does not exist.
+
+    ``utils.sidereal_houses(..., b"P")`` enforces that exact geometric
+    condition (``|lat| >= 90 - true_eps``) in one cheap, deterministic call —
+    the same check ``drik.ascendant`` hits later inside
+    ``drik.panchaka_rahitha``. Probing it up front in the day frame fails fast
+    before any expensive limb runs and names the polar-circle edge honestly.
+    """
+    try:
+        utils.sidereal_houses(jd_utc, place.latitude, place.longitude, b"P")
+    except swe.Error as exc:
+        raise ValueError(
+            f"latitude {place.latitude!r} lies at or beyond the polar circle "
+            f"on this date: the ecliptic does not cross the eastern horizon "
+            f"through all twelve signs in order, so the rising-sign table "
+            f"behind the panchaka-rahita veto is undefined"
+        ) from exc
+
+
 # The internal (never served) key under which compute_muhurat_for_day hands the
 # electional scan the float hours from local midnight of each Varjyam window it
 # serves: a tuple of ``(start, end)`` pairs, one per window and in served order
@@ -176,6 +206,16 @@ _DAY_FRAME_HINT = (
     "at this latitude on this date (polar day/night). Every panchanga limb and "
     "every candidate window is measured from sunrise/sunset, so no time can be "
     "recommended without it"
+)
+
+# Named on the polar-circle rising-sign error so a polar-latitude request on a
+# day with a real sunrise/sunset is diagnosable from the message alone rather
+# than failing late with a generic panchaka error.
+_POLAR_RISING_SIGN_HINT = (
+    "the rising-sign (udaya lagna) table behind the panchaka-rahita veto is "
+    "undefined at or beyond the polar circle on this date — the ecliptic does "
+    "not cross the eastern horizon through all twelve signs in order, so the "
+    "panchaka-rahita veto cannot be established"
 )
 
 TITHIS = [
@@ -811,6 +851,22 @@ def compute_muhurat_for_day(
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
         ss = float_hours_to_hhmm(ss_hours)
 
+    # Polar-circle rising-sign check (part of the day frame): at or beyond the
+    # polar circle (|lat| >= 90 - true obliquity), days outside the solstice
+    # polar-day/night windows still have a sunrise and sunset, yet the ecliptic
+    # does not cross the eastern horizon through all twelve signs in order.
+    # Detect that geometric edge here before running any expensive limb, keeping
+    # the 'panchaka' limb name for wire compatibility while naming the real
+    # reason. Non-polar library failures in drik.panchaka_rahitha still surface
+    # with the generic message at step 8 below.
+    try:
+        _require_rising_sign_table(jd_utc, place)
+    except ValueError as exc:
+        logger.error("muhurat_panchaka_polar_circle", exc_info=True)
+        raise MuhurtaLimbError(
+            "panchaka", target_date, _POLAR_RISING_SIGN_HINT,
+        ) from exc
+
     mr = None
     with _degradable("moonrise", degraded_limbs, "muhurat_moonrise_failed"):
         mr = float_hours_to_hhmm(_event_hours(drik.moonrise(jd, place)[0]))
@@ -1085,7 +1141,10 @@ def compute_muhurat_for_day(
     # and rely on the consumer to fail closed on the null — but a veto flag that
     # asks its reader to guess is the same silent-drop shape as an omitted
     # window, and nothing in this service could tell whether the reader did.
-    # panchaka_free is now always an answered bool or an error.
+    # panchaka_free is now always an answered bool or an error. The polar-circle
+    # geometric edge (|lat| >= 90 - true obliquity) is already detected up front
+    # in the day frame via _require_rising_sign_table; this guard catches any
+    # unexpected library failure at a served latitude.
     with _require(
         "panchaka", target_date, "muhurat_panchaka_failed",
         "the panchaka-rahita veto could not be computed",

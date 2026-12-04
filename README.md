@@ -470,6 +470,25 @@ returned instead of an opaque `500`, and never as a `200` with an empty or
 partial result. On the async scan-job endpoints the same failure is reported in
 the job's `error` field on poll, not as an HTTP error on submit.
 
+Two polar-latitude limits produce `muhurat_limb_error` deterministically:
+
+- **Polar day / polar night (`limb: "sunrise"` or `"sunset"`):** on dates where
+  the Sun neither rises nor sets at the event latitude (or on the following
+  date, whose sunrise closes the Vedic day), no day frame exists and the
+  request is refused immediately.
+- **At or beyond the polar circles (`limb: "panchaka"`):** where
+  `|latitude| >= 90° - true obliquity` (~66.56° in 2026; ~66.53° in 1800 to
+  ~66.61° in 2399, symmetric across North and South), even on dates outside the
+  solstice polar-day/night windows that still have a real sunrise and sunset, a
+  cap of the ecliptic never sets and the opposite cap never rises. Because the
+  eastern horizon no longer traverses all twelve signs in order, the rising-sign
+  (*udaya lagna*) table behind the panchaka-rahita veto does not exist
+  (Surya Siddhanta III.42–45). The engine detects this edge up front in the day
+  frame and returns `422` `muhurat_limb_error` naming `limb: "panchaka"` and the
+  polar-circle rising-sign limit. Strictly equatorward latitudes
+  (`|latitude| < 90° - true obliquity`) are served for daily muhurat and
+  lagna-shuddhi scans.
+
 The second is a birth with no classical Shadbala. Tribhaga, hora and vara bala
 (BPHS 27.12-13) are counted from sunrise and sunset, so where the Sun neither
 rises nor sets around the birth (polar day or night) `/strength`, and the
