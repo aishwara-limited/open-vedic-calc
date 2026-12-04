@@ -71,3 +71,30 @@ def test_muhurat_sync_route_surfaces_limb_error_as_structured_json(monkeypatch, 
     # The limb name must be present in the served payload, not swallowed behind a
     # generic error string.
     assert limb in r.text
+
+
+@pytest.mark.parametrize(
+    "lat,target_date",
+    [(66.8, "2026-01-15"), (-66.8, "2026-07-15")],
+)
+def test_muhurat_sync_route_surfaces_polar_circle_panchaka_edge(lat, target_date):
+    """Unpatched end-to-end: a polar-circle day that has a sunrise and sunset
+    returns the unchanged 422 ``muhurat_limb_error`` contract for limb
+    ``panchaka``, with the named polar-circle rising-sign explanation."""
+    req = {
+        **SAMPLE_A,
+        "latitude": lat,
+        "longitude": 15.0,
+        "timezone_offset_hours": 1.0,
+        "start_date": target_date,
+        "end_date": target_date,
+    }
+    r = client.post("/v1/muhurat", json=req)
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == _EXPECTED_CODE
+    assert detail["limb"] == "panchaka"
+    assert detail["target_date"] == target_date
+    msg = detail["message"].lower()
+    assert "polar circle" in msg
+    assert "rising-sign" in msg

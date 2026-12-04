@@ -670,6 +670,16 @@ class EventPlaceFields(BaseModel):
     (bphs_core.event_clock). All three fields are given together or not at all;
     without them a scan uses the person's own coordinates and fixed offset, as
     it always has.
+
+    Latitude limit for muhurat scans: the request schema accepts ``[-90, 90]``,
+    but daily muhurat and lagna-shuddhi computations require both a real
+    sunrise/sunset day frame and a complete twelve-sign rising table, which
+    exists only strictly equatorward of the polar circles
+    (``|latitude| < 90 - true obliquity``, ~66.56 deg in 2026). Dates at or
+    beyond the polar circles fail closed with HTTP 422 ``muhurat_limb_error``
+    (``limb="sunrise"``/``"sunset"`` on polar day/night dates, or
+    ``limb="panchaka"`` naming the polar-circle rising-sign edge on dates with
+    a real sunrise/sunset).
     """
     event_latitude: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
     event_longitude: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
@@ -769,9 +779,13 @@ class DayMuhurat(BaseModel):
     # answered by this service: since the failure-mode decision of 2026-08-17 an
     # unverifiable veto raises rather than resolving to null (a null that the
     # consumer must remember to read as 'veto' is the same silent-drop shape as
-    # an omitted window). ``None`` remains legal so a payload from any other
-    # producer still parses, and the consumer-side fail-closed gate that treats
-    # it as a veto is unchanged.
+    # an omitted window). At or beyond the polar circles
+    # (|latitude| >= 90 - true obliquity), the twelve-sign rising table behind
+    # ``panchaka_free`` does not exist, so the day frame raises
+    # ``MuhurtaLimbError(limb="panchaka")`` up front with a named polar-circle
+    # message. ``None`` remains legal so a payload from any other producer still
+    # parses, and the consumer-side fail-closed gate that treats it as a veto is
+    # unchanged.
     panchaka_free: bool | None = None
     personal_balam: PersonalBalam | None = None
     all_muhurtas: list[TimeWindow]
