@@ -249,7 +249,7 @@ class Chart:
         jd = _jd_from_person(self.person)  # LOCAL JD — pyjhora subtracts tz itself
         jd_utc = jd - self.person.timezone_offset_hours / 24.0  # true UT for swisseph
         place = utils.make_place(self.person.name, self.person.latitude, self.person.longitude, self.person.timezone_offset_hours)
-        ayanamsa = drik.get_ayanamsa_value(jd)
+        ayanamsa = utils.ayanamsa_at_jd(jd)
 
         # Planetary positions come from pyjhora's position call (or, under a
         # non-declared convention, its per-call equivalent -- _natal_positions).
