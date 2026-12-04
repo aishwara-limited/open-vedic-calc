@@ -827,6 +827,60 @@ def apply_rise_set_flags() -> None:
 
 apply_rise_set_flags()
 
+# ---------------------------------------------------------------------------
+# Sidereal mode (ayanamsa): DECLARED here, and provable live per thread.
+#
+# This engine declares the Lahiri (Chitrapaksha) ayanamsa (``swe.SIDM_LAHIRI``).
+# ``pyswisseph`` keeps the active sidereal mode in thread-local state, and its
+# unconfigured default is Fagan/Bradley (~0.883208 deg = ~53 arcmin away from
+# Lahiri at J2000). Reading a process-global name or a module constant proves
+# nothing about what a serving thread actually computes with; the live probe
+# below (``probe_sidereal_mode``) evaluates the ayanamsa on the serving thread
+# at J2000 through the same canonical helper (``ayanamsa_at_jd``) that
+# ``Chart._compute`` and ``compute_lagna_at_jd`` use.
+#
+# Measured on ``pyswisseph==2.10.3.2`` at J2000 (JD 2451545.0, 2000-01-01
+# 12:00 TT — exact in IEEE-754 float64, 0.0 difference between Swiss and
+# Moshier ephemeris runtimes):
+#
+#   * ``SIDM_LAHIRI``         = 23.8570923254552 deg
+#   * ``SIDM_LAHIRI_ICRC``    = 23.8567889880    deg (0.000303337 deg = 1.092" — nearest other mode)
+#   * ``SIDM_TRUE_CITRA``     = 23.8400149485    deg (0.017077377 deg = 61.479")
+#   * ``SIDM_KRISHNAMURTI``   = 23.7602400121    deg (0.096852313 deg = 348.668")
+#   * ``SIDM_FAGAN_BRADLEY``  = 24.7402999661813 deg (0.883207641 deg = 3179.548" — unconfigured default)
+#
+# ``SIDEREAL_MODE_TOLERANCE_DEG = 1e-5`` (0.036") leaves 20x headroom for
+# 6-decimal float formatting while rejecting ``SIDM_FAGAN_BRADLEY`` by 88,321x
+# and even the nearest predefined variant (``SIDM_LAHIRI_ICRC``) by 30.3x.
+# Contract: tests/test_sidereal_mode_source.py.
+# ---------------------------------------------------------------------------
+SIDEREAL_MODE = "lahiri"
+_PYJHORA_SIDEREAL_MODE = "LAHIRI"
+AYANAMSA_PROBE_EPOCH = "J2000"
+AYANAMSA_PROBE_JD = 2451545.0
+LAHIRI_J2000_AYANAMSA_DEG = 23.8570923254552
+FAGAN_BRADLEY_J2000_AYANAMSA_DEG = 24.740299966181283
+SIDEREAL_MODE_TOLERANCE_DEG = 1e-5
+
+
+def apply_sidereal_mode() -> None:
+    """Verify the library's ``LAHIRI`` mapping resolves to ``swe.SIDM_LAHIRI``.
+
+    Hard-fails at import if a dependency update ever remaps or removes
+    ``jhora.const.available_ayanamsa_modes['LAHIRI']``.
+    """
+    modes = getattr(jhora_const, "available_ayanamsa_modes", None)
+    mapped = modes.get(_PYJHORA_SIDEREAL_MODE) if isinstance(modes, dict) else None
+    if mapped != swe.SIDM_LAHIRI:
+        raise RuntimeError(
+            "the astronomy library's LAHIRI ayanamsa mapping no longer resolves "
+            f"to swe.SIDM_LAHIRI ({swe.SIDM_LAHIRI}): got {mapped!r}. Refusing "
+            "to start rather than silently serving an undeclared ayanamsa."
+        )
+
+
+apply_sidereal_mode()
+
 EPHE_PATH = os.path.join(os.path.dirname(__file__), "../data/ephe")
 
 # ---------------------------------------------------------------------------
@@ -876,7 +930,7 @@ def _apply_ephemeris_state() -> None:
     """
     swe.set_ephe_path(EPHE_PATH)
     # Initialize pyjhora ayanamsa mode
-    drik.set_ayanamsa_mode('LAHIRI')
+    drik.set_ayanamsa_mode(_PYJHORA_SIDEREAL_MODE)
 
 
 class _ThreadEphemerisFiles:
@@ -1081,6 +1135,47 @@ def probe_ephemeris_source(
     _values, retflag = swe.calc_ut(jd, body, swe.FLG_SWIEPH | swe.FLG_SIDEREAL)
     swiss_active = bool(retflag & swe.FLG_SWIEPH) and not bool(retflag & swe.FLG_MOSEPH)
     return swiss_active, retflag
+
+
+@serialized_ephemeris
+def ayanamsa_at_jd(jd: float) -> float:
+    """Return the active sidereal ayanamsa in degrees at ``jd`` on this thread.
+
+    Single canonical ayanamsa read shared by ``Chart._compute``,
+    ``compute_lagna_at_jd``, and ``probe_sidereal_mode`` (``/source``), so the
+    chart path and the live readiness probe cannot call different library entry
+    points or drift apart.
+    """
+    return float(drik.get_ayanamsa_value(jd))
+
+
+@serialized_ephemeris
+def probe_sidereal_mode() -> tuple[str, float]:
+    """``(sidereal_mode, ayanamsa_j2000_deg)`` observed live on the serving thread.
+
+    Evaluates ``ayanamsa_at_jd(AYANAMSA_PROBE_JD)`` on the calling thread under
+    ``EPHEMERIS_LOCK`` + ``_ensure_thread_ephemeris_state()`` — the exact same
+    per-thread gate every calculation entry point uses — without re-applying
+    ``set_ayanamsa_mode`` inside the probe body. That guarantees:
+
+      * On a healthy fresh worker thread, ``@serialized_ephemeris`` applies
+        Lahiri and the probe reports ``("lahiri", 23.857092325)``.
+      * If thread initialisation failed to set Lahiri, or if the serving
+        thread's thread-local ``swed`` state drifted (e.g. after ``swe.close()``
+        or an unexpected ``swe.set_sid_mode``), the probe surfaces the actual
+        live value rather than masking it or echoing a static constant.
+      * If pyjhora's process-global ``_DEFAULT_AYANAMSA_MODE`` disagrees with
+        the declared mode, the probe classifies ``"unknown"`` (fail closed).
+    """
+    ayanamsa_deg = ayanamsa_at_jd(AYANAMSA_PROBE_JD)
+    configured = str(getattr(jhora_const, "_DEFAULT_AYANAMSA_MODE", "")).upper()
+    if abs(ayanamsa_deg - LAHIRI_J2000_AYANAMSA_DEG) <= SIDEREAL_MODE_TOLERANCE_DEG:
+        mode = SIDEREAL_MODE if configured == _PYJHORA_SIDEREAL_MODE else "unknown"
+    elif abs(ayanamsa_deg - FAGAN_BRADLEY_J2000_AYANAMSA_DEG) <= SIDEREAL_MODE_TOLERANCE_DEG:
+        mode = "fagan_bradley"
+    else:
+        mode = "unknown"
+    return mode, round(ayanamsa_deg, 9)
 
 
 SIGNS = [

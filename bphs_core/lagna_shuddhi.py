@@ -372,7 +372,7 @@ def compute_hora_lord(date_str: str, time_mins: int, sunrise_hhmm: str) -> str:
 def compute_lagna_at_jd(jd: float, lat: float, lon: float) -> tuple[str, str, float]:
     """Return (lagna_sign, lagna_lord, sidereal_ascendant_longitude) for the JD (UT)."""
     drik.set_ayanamsa_mode('LAHIRI')
-    ayanamsa = drik.get_ayanamsa_value(jd)
+    ayanamsa = utils.ayanamsa_at_jd(jd)
     try:
         _, ascmc = swe.houses(jd, lat, lon, b"P")
     except Exception:

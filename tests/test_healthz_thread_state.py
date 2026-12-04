@@ -159,6 +159,9 @@ def test_source_on_an_uninitialised_thread_reports_swiss_data(
         f"ephemeris_source={info.ephemeris_source!r} while the Swiss data files "
         "are present and in use"
     )
+    assert info.sidereal_mode == "lahiri"
+    assert info.ayanamsa_epoch == "J2000"
+    assert abs(info.ayanamsa_deg - utils.LAHIRI_J2000_AYANAMSA_DEG) <= 1e-8
 
 
 def test_the_probe_initialises_the_thread_it_runs_on() -> None:

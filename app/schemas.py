@@ -787,6 +787,17 @@ class SourceInfo(BaseModel):
     # this exists to close.
     ephe_loaded: bool
     ephemeris_source: str  # "swiss" | "moshier"
+    # Which sidereal mode (ayanamsa) is actually in force on the serving thread,
+    # plus the live ayanamsa value computed at ``ayanamsa_epoch`` (J2000)
+    # through ``bphs_core.utils.probe_sidereal_mode`` (sharing
+    # ``bphs_core.utils.ayanamsa_at_jd`` with the chart path). ``ephe_loaded``
+    # proves only Swiss-vs-Moshier; a thread reverted to swisseph's built-in
+    # Fagan/Bradley default (~0.883 deg off Lahiri at J2000) still reports
+    # ``ephe_loaded: true``. No defaults: omitting any field must fail schema
+    # validation rather than certifying an unverified sidereal frame.
+    sidereal_mode: str  # "lahiri" | "fagan_bradley" | "unknown"
+    ayanamsa_epoch: str  # "J2000"
+    ayanamsa_deg: float = Field(..., allow_inf_nan=False)
 
 
 # --- Muhurat ---

@@ -1041,9 +1041,13 @@ def healthz():
 @app.get("/source", response_model=SourceInfo, dependencies=AUTH)
 def source():
     ephe_ok, _retflag = utils.probe_ephemeris_source()
+    sidereal_mode, ayanamsa_deg = utils.probe_sidereal_mode()
     return SourceInfo(
         source_url=_SOURCE_URL,
         commit=_COMMIT,
         ephe_loaded=ephe_ok,
         ephemeris_source="swiss" if ephe_ok else "moshier",
+        sidereal_mode=sidereal_mode,
+        ayanamsa_epoch=utils.AYANAMSA_PROBE_EPOCH,
+        ayanamsa_deg=ayanamsa_deg,
     )
