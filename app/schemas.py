@@ -1,9 +1,17 @@
 from datetime import date, datetime, time
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_serializer,
+    model_validator,
+)
 
 from bphs_core import event_clock
+from bphs_core import utils as core_utils
 from bphs_core.lagna_shuddhi import ActivityCategory
 
 
@@ -396,11 +404,88 @@ class BoundedPersonFields(BaseModel):
     birth_place: str = Field(min_length=1, max_length=200)
 
 
+# The position-conventions selector. The enums are the engine's own
+# (bphs_core.utils.NODE_MODELS / POSITION_TYPES, asserted equal by
+# tests/test_position_conventions.py::test_the_wire_enums_are_the_engines_enums),
+# and the defaults are the engine's declarations, so the wire cannot offer a
+# convention the engine does not compute or default to one it does not declare.
+NodeModel = Literal["true", "mean"]
+PositionType = Literal["geometric", "apparent"]
+_CONVENTIONS_FIELD = "conventions"
+
+
+class PositionConventionsIn(BaseModel):
+    """Per-request astronomical conventions for ``POST /v1/chart``.
+
+    Both members are optional; an omitted member takes the declared default.
+    Closed enums with unknown keys forbidden: a misspelt value or key is a 422,
+    never a silently applied default.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    node_model: NodeModel = Field(
+        default=core_utils.DECLARED_CONVENTIONS.node_model,
+        description=(
+            "Lunar node model for Rahu (Ketu is always Rahu + 180 deg). 'true': the "
+            "osculating node (default). 'mean': the mean node. The two differ by up "
+            "to 1.98 deg."
+        ),
+    )
+    position_type: PositionType = Field(
+        default=core_utils.DECLARED_CONVENTIONS.position_type,
+        description=(
+            "'geometric' (default): where each graha is at the instant, with no "
+            "light-time, aberration or deflection correction (Swiss Ephemeris "
+            "FLG_TRUEPOS; flag word 65810). 'apparent': where it is seen -- "
+            "light-time, aberration and gravitational deflection applied (flag word "
+            "65794); up to about 1 arcmin from geometric. Neither applies nutation: "
+            "sidereal longitudes are measured from the mean equinox of date."
+        ),
+    )
+
+
+class PositionConventionsOut(BaseModel):
+    """The conventions a chart's numbers were computed under, echoed back."""
+    node_model: NodeModel
+    position_type: PositionType
+    # The Swiss Ephemeris flag word every graha position was requested with.
+    position_flags: int
+
+
 class PersonalDataIn(BoundedPersonFields):
     birth_time: LocalBirthTime
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
     timezone_offset_hours: float = Field(ge=-12, le=14, allow_inf_nan=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_conventions_where_not_served(cls, data):
+        # Every endpoint taking this shape would otherwise DROP an unknown key and
+        # answer under the declared conventions -- a caller asking for the mean
+        # node would be handed the true node with nothing to say so. Only a model
+        # that declares the field (ChartRequest) accepts it.
+        if (isinstance(data, dict) and _CONVENTIONS_FIELD in data
+                and _CONVENTIONS_FIELD not in cls.model_fields):
+            raise ValueError(
+                "'conventions' is accepted only by POST /v1/chart; this endpoint "
+                "computes under the declared conventions (true node, geometric "
+                "positions) and would otherwise ignore it"
+            )
+        return data
+
+
+class ChartRequest(PersonalDataIn):
+    conventions: PositionConventionsIn | None = Field(
+        default=None,
+        description=(
+            "Optional astronomical conventions for this chart alone. Omitted (or "
+            "null): the declared conventions, and the response carries no "
+            "'conventions' key -- exactly the response served before this field "
+            "existed. Present (even {}): the response echoes the effective "
+            "conventions under 'conventions'."
+        ),
+    )
 
 
 class DashaRequest(PersonalDataIn):
@@ -480,6 +565,18 @@ class ChartResponse(BaseModel):
     chaturvimsa: list[PlanetPlacement]   # D24
     trimshamsa: list[PlanetPlacement]    # D30
     shashtyamsa: list[PlanetPlacement]   # D60
+    # Additive: the conventions the numbers above were computed under. Present
+    # exactly when the request carried a 'conventions' selector; omitted from the
+    # body otherwise (see _omit_an_absent_echo), so a request without the selector
+    # is answered byte for byte as before the selector existed.
+    conventions: PositionConventionsOut | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_an_absent_echo(self, handler):
+        data = handler(self)
+        if self.conventions is None:
+            data.pop(_CONVENTIONS_FIELD, None)
+        return data
 
 
 # --- Strength ---

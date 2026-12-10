@@ -87,8 +87,8 @@ that differs from another tool can be explained rather than guessed at:
 | Choice | This service | Where it is set |
 |---|---|---|
 | Ayanamsa | **Lahiri** (Chitrapaksha) | `bphs_core/utils.py` |
-| Lunar nodes (Rahu / Ketu) | **True (osculating) node**; Ketu = Rahu + 180° | `bphs_core/utils.py`, `LUNAR_NODE_MODEL` |
-| Planetary position frame | **Geometric** (`FLG_TRUEPOS`), sidereal, geocentric — flag word `65810` | `bphs_core/utils.py`, `POSITION_FLAGS` |
+| Lunar nodes (Rahu / Ketu) | **True (osculating) node**; Ketu = Rahu + 180°. A `/chart` request may ask for the mean node instead ([below](#chart-choosing-the-position-conventions)) | `bphs_core/utils.py`, `LUNAR_NODE_MODEL` |
+| Planetary position frame | **Geometric** (`FLG_TRUEPOS`), sidereal, geocentric — flag word `65810`. A `/chart` request may ask for apparent positions instead ([below](#chart-choosing-the-position-conventions)) | `bphs_core/utils.py`, `POSITION_FLAGS` |
 | Primary house frame | **Whole-sign**, counted from the lagna sign | `bphs_core/chart.py` |
 | Bhava-Chalit cusps | Sidereal **Placidus**, supplementary only | `chalit_cusps` in the chart response |
 | Ascendant and cusps | Computed directly from the Swiss Ephemeris sidereal house call, not from the chart library, in the **same frame as the planets**: nutation in longitude and the mean ayanamsa both removed — flag word `HOUSE_FLAGS` | `bphs_core/utils.py`, `sidereal_houses` |
@@ -241,6 +241,51 @@ Endpoints under `/v1/`:
 | POST | `/special-points` | Arudha, Upapada, Atmakaraka, Karakamsa |
 | POST | `/compat` | Ashtakoota (36 points), Mangal dosha, dasha overlaps |
 | GET | `/source` | License, source URL, running commit |
+
+### Chart: choosing the position conventions
+
+`/chart` serves every graha under the conventions declared above — the true
+node and geometric positions. A request may name the other member of either
+pair for that chart alone, with the optional `conventions` object:
+
+```json
+{"name": "...", "birth_date": "1952-06-20", "birth_time": "12:00:00", "...": "...",
+ "conventions": {"node_model": "mean", "position_type": "apparent"}}
+```
+
+| Field | Values | Default |
+|---|---|---|
+| `node_model` | `"true"` — the osculating node; `"mean"` — the mean node. Ketu is always Rahu + 180°. | `"true"` |
+| `position_type` | `"geometric"` — flag word `65810` (`FLG_SWIEPH\|FLG_TRUEPOS\|FLG_SPEED\|FLG_SIDEREAL`), no light-time, aberration or deflection; `"apparent"` — flag word `65794`, the same word without `FLG_TRUEPOS`, so the ephemeris applies light-time, annual aberration and gravitational deflection | `"geometric"` |
+
+- **Without the selector** (the key omitted, or `null`) the response is exactly
+  what it was before the selector existed, byte for byte, and carries no
+  `conventions` key.
+- **With the selector** (even `{}`), the response adds
+  `"conventions": {"node_model": ..., "position_type": ..., "position_flags": ...}`
+  — the conventions the numbers were actually computed under, with the Swiss
+  Ephemeris flag word the positions were requested with.
+- **Validation is closed.** Any other value, any other key inside `conventions`
+  (a misspelling is not ignored), or a non-object is a `422`. The selector is
+  served by `/chart` only: sending `conventions` to `/strength`, `/yogas`,
+  `/special-points`, `/profile`, `/dashas`, `/transits` or inside a `/compat`
+  person is a `422`, because those endpoints compute under the declared
+  conventions and would otherwise drop the key silently.
+- **"Apparent" here is apparent in the sidereal frame.** Swiss Ephemeris applies
+  no nutation to a sidereal position — the zodiac is measured from the mean
+  equinox of date — so `apparent` and `geometric` differ by exactly light-time,
+  aberration and deflection: up to about 60″ for Mercury, ~20.5″ for the Sun,
+  under 1″ for the Moon, nothing for the mean node. Both stay in the frame the
+  ascendant and cusps are served in.
+
+**What moves and what cannot.** Everything in the response that reads a graha
+longitude follows the selector, consistently: each graha's sign, degrees,
+nakshatra, pada lord, dignity, retrogression (from the same call's speed),
+whole-sign and Bhava-Chalit house, conjunctions and aspects, combustion,
+gandanta, every divisional chart, and the per-planet rashi drishti. Nothing that
+reads no graha longitude can move: the lagna and its lord, the yoga karaka, the
+ayanamsa, the house system, the Bhava-Chalit cusps and the rashi drishti sign
+table. Rahu and Ketu are served retrograde under either node model.
 
 ### Muhurat: the event's place and zone
 

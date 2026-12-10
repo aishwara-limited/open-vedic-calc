@@ -1,0 +1,140 @@
+{
+  "_comment": [
+    "SHA-256 of the exact POST /v1/chart response body for each synthetic",
+    "chart below, sent WITHOUT a conventions selector, one table per",
+    "ephemeris runtime. Recorded from the service at recorded_from_commit,",
+    "the commit the conventions selector was built on, so the table pins",
+    "what a caller that never sends the selector was served before the",
+    "selector existed. Asserted by tests/test_position_conventions.py.",
+    "Re-record ONLY in a change that deliberately moves the default chart,",
+    "and say so in that change's description."
+  ],
+  "charts": {
+    "node_flip": {
+      "birth_date": "1952-06-20",
+      "birth_place": "Sample City",
+      "birth_time": "12:00:00",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "node_flip",
+      "timezone_offset_hours": 5.5
+    },
+    "pada_flip": {
+      "birth_date": "1952-10-01",
+      "birth_place": "Sample City",
+      "birth_time": "12:00:00",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "pada_flip",
+      "timezone_offset_hours": 5.5
+    },
+    "polar": {
+      "birth_date": "2010-12-21",
+      "birth_place": "Sample City",
+      "birth_time": "10:00:00",
+      "latitude": 69.6,
+      "longitude": 18.9,
+      "name": "polar",
+      "timezone_offset_hours": 1.0
+    },
+    "sample_a": {
+      "birth_date": "1950-06-15",
+      "birth_place": "Sample City",
+      "birth_time": "06:00:00",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "sample_a",
+      "timezone_offset_hours": 5.5
+    },
+    "sample_b": {
+      "birth_date": "1975-12-01",
+      "birth_place": "Sample City",
+      "birth_time": "12:30:00",
+      "latitude": 6.9,
+      "longitude": 79.8,
+      "name": "sample_b",
+      "timezone_offset_hours": 5.5
+    },
+    "sample_c": {
+      "birth_date": "2000-03-21",
+      "birth_place": "Sample City",
+      "birth_time": "09:00:00",
+      "latitude": 6.9,
+      "longitude": 79.8,
+      "name": "sample_c",
+      "timezone_offset_hours": 5.5
+    },
+    "south_west": {
+      "birth_date": "1988-08-08",
+      "birth_place": "Sample City",
+      "birth_time": "21:45:00",
+      "latitude": -34.6,
+      "longitude": -58.4,
+      "name": "south_west",
+      "timezone_offset_hours": -3.0
+    }
+  },
+  "recorded_from_commit": "27dfd08830966c774f93ddca57f0b108d6b770cd",
+  "responses": {
+    "moshier": {
+      "node_flip": {
+        "bytes": 32372,
+        "sha256": "3d1d3ac8f13bf6e34e4c3e186f2063991ee0694993ec6786da60fc3ea312e4bb"
+      },
+      "pada_flip": {
+        "bytes": 32392,
+        "sha256": "71325607a2d84f2b81c4379c55dcb7faacc0d97b242f87ff0e8f39a35524a5d4"
+      },
+      "polar": {
+        "bytes": 32860,
+        "sha256": "6662818af7ecff1ae2eca2f08552a47d39d0ef7ef0e6b2a04c38e7b450a42c3c"
+      },
+      "sample_a": {
+        "bytes": 32415,
+        "sha256": "17f99d7accf312bfd20c2098c5314479f0edd0ae9b7ee9e2b147f3fe6a503026"
+      },
+      "sample_b": {
+        "bytes": 32391,
+        "sha256": "c031c4ab83d2a1d6bfcaa2fd7863643fbef90f04e4143cccb0209b237fb5f923"
+      },
+      "sample_c": {
+        "bytes": 32390,
+        "sha256": "57d9438dd74221e239ac10d3c567bb3078e2c2f9d9734b43e0a1d1c42e739043"
+      },
+      "south_west": {
+        "bytes": 32465,
+        "sha256": "6b4581c02b396eff3a33a52c261a3fa89fb062c3d9e56b332a470373abd8f549"
+      }
+    },
+    "swiss": {
+      "node_flip": {
+        "bytes": 32379,
+        "sha256": "e2d655d52d147a65fc0db03fd1fa80b27874248e5be4cbf1634ee660a63bd8c7"
+      },
+      "pada_flip": {
+        "bytes": 32375,
+        "sha256": "b9a0a04638cb12357a485fc9e5875ae9e3400297586a61a5415b4b65467f22ba"
+      },
+      "polar": {
+        "bytes": 32867,
+        "sha256": "71e4bf956a5140c11a153d50893acc65d8d893933fa06a99e0724e251f48acd4"
+      },
+      "sample_a": {
+        "bytes": 32419,
+        "sha256": "2184b215dc52f23197ecb354192b1d746790c483d6b7023741d27b87487cff6b"
+      },
+      "sample_b": {
+        "bytes": 32390,
+        "sha256": "3b028c0ac0312f2216d2778363a364604057a7e44bcc3c9a0a6d60bbbd98c7db"
+      },
+      "sample_c": {
+        "bytes": 32382,
+        "sha256": "2efac2c3b473384ab7ffe931c925bbc8b7186476feddfcc9eb768746033db726"
+      },
+      "south_west": {
+        "bytes": 32468,
+        "sha256": "9bd235cdf590b8ed5cc038d1df1588a160fb2af73f5394e4c02217ba657f9c24"
+      }
+    }
+  }
+}

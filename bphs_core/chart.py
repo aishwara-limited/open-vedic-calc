@@ -70,6 +70,11 @@ class ChartSnapshot:
     # geometrically meaningful under the system that produced them. Defaulted so
     # synthetic test ChartSnapshot constructors (which predated this field) stay valid.
     house_system: str = "placidus"
+    # The astronomical conventions every graha longitude in this snapshot was
+    # computed under (see utils.PositionConventions). Defaulted to the module
+    # declarations, which is what every chart was computed under before a
+    # caller could choose, so synthetic constructors stay valid.
+    conventions: utils.PositionConventions = utils.DECLARED_CONVENTIONS
 
 
 # Aspects each planet casts (house offsets, 1-based from its own house)
@@ -206,9 +211,34 @@ def _build_varga_chart(varga_positions, retro_planets) -> dict[str, PlanetData]:
     return chart
 
 
+def _natal_positions(jd: float, jd_utc: float, place, conventions: utils.PositionConventions):
+    """The rasi positions and retrograde ids for one chart, under *conventions*.
+
+    The DECLARED conventions are served by the library path the import-time
+    pins govern -- unchanged, so every tripwire on those pins still guards the
+    default chart. Any other convention is computed per call by
+    ``utils.natal_positions``, which returns the same shapes and, given the
+    declared conventions, the same bits (see the rationale above
+    ``utils.PositionConventions``).
+    """
+    if conventions == utils.DECLARED_CONVENTIONS:
+        # pyjhora's position call expects a LOCAL jd and subtracts the place
+        # timezone internally (JD_UTC = JD - tz).
+        return (
+            drik.dhasavarga(jd, place, divisional_chart_factor=1),
+            drik.planets_in_retrograde(jd, place),
+        )
+    return utils.natal_positions(jd_utc, conventions)
+
+
 class Chart:
-    def __init__(self, person: PersonalData):
+    def __init__(
+        self,
+        person: PersonalData,
+        conventions: utils.PositionConventions = utils.DECLARED_CONVENTIONS,
+    ):
         self.person = person
+        self.conventions = conventions
         self._snapshot: Optional[ChartSnapshot] = None
         self._compute()
 
@@ -221,14 +251,20 @@ class Chart:
         place = utils.make_place(self.person.name, self.person.latitude, self.person.longitude, self.person.timezone_offset_hours)
         ayanamsa = drik.get_ayanamsa_value(jd)
 
-        # Planetary positions come from pyjhora's position call, which expects a
-        # LOCAL jd and subtracts the place timezone internally (JD_UTC = JD - tz).
+        # Planetary positions come from pyjhora's position call (or, under a
+        # non-declared convention, its per-call equivalent -- _natal_positions).
         # Never through charts.rasi_chart: that wrapper also computes the
         # library's own Placidus ascendant, which this engine discards (below),
         # and which raises beyond the polar circles before the house-system
         # fallback here can run -- every birth at 67 degrees or more would 500.
-        planet_positions = drik.dhasavarga(jd, place, divisional_chart_factor=1)
-        retro_planets = drik.planets_in_retrograde(jd, place)
+        # Everything below that reads a graha longitude -- sign, degree,
+        # nakshatra, dignity, both house frames, conjunctions, aspects,
+        # combustion, every varga, retrogression -- reads these, so one chart
+        # is one convention throughout. The ascendant, the cusps and the
+        # ayanamsa read no graha longitude and do not move with it.
+        planet_positions, retro_planets = _natal_positions(
+            jd, jd_utc, place, self.conventions
+        )
 
         # Ascendant/lagna is computed directly from swisseph's ascmc[0]. pyjhora's
         # rasi_chart()[0] subtracts the timezone a second time internally, so its
@@ -325,6 +361,7 @@ class Chart:
             chalit_cusps=chalit_cusps,
             jd=jd_utc,
             house_system=_house_system_used,
+            conventions=self.conventions,
         )
 
     def snapshot(self) -> ChartSnapshot:

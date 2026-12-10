@@ -3,6 +3,7 @@ import inspect
 import logging
 import os
 import threading
+from dataclasses import dataclass
 
 import swisseph as swe
 from jhora import const as jhora_const
@@ -1342,6 +1343,176 @@ def graha_ecliptic_latitude(jd_utc: float, graha: str) -> float:
         )
     position, _ = swe.calc_ut(jd_utc, body, POSITION_FLAGS)
     return position[1]
+
+
+# ---------------------------------------------------------------------------
+# Per-request POSITION CONVENTIONS: the declared pair, or the other member.
+#
+# Two declarations above decide every graha longitude a chart serves --
+# LUNAR_NODE_MODEL and POSITION_FLAGS -- and both stay exactly as declared. A
+# chart request may name the OTHER member of either pair for itself alone:
+#
+#   node_model     "true"  the osculating node (swisseph TRUE_NODE) -- declared
+#                  "mean"  the mean node (swisseph MEAN_NODE)
+#   position_type  "geometric"  POSITION_FLAGS as declared, 65810 =
+#                          FLG_SWIEPH|FLG_TRUEPOS|FLG_SPEED|FLG_SIDEREAL: the
+#                          graha where it IS at the instant, with no light-time,
+#                          aberration or deflection correction -- declared
+#                  "apparent"  the same word without FLG_TRUEPOS, 65794: where
+#                          it is SEEN -- light-time, annual aberration and
+#                          gravitational deflection applied by the ephemeris
+#
+# NUTATION IS IN NEITHER. For any FLG_SIDEREAL request swisseph adds FLG_NONUT
+# to its return flag unasked -- the sidereal zodiac is measured from the MEAN
+# equinox of date, and the ayanamsa it subtracts is a mean one -- so asking for
+# 65794 returns 65858 and asking for 65810 returns 67410 (measured). The two
+# position types therefore differ by exactly light-time + aberration +
+# deflection, and both stay in the frame the ascendant and the cusps are
+# served in (HOUSE_FLAGS above). Putting the nutation back would move the
+# grahas off the frame the lagna is in -- the defect HOUSE_FLAGS exists to
+# remove -- so "apparent" here is apparent IN the sidereal frame, not the
+# apparent tropical longitude of a secular almanac.
+#
+# Measured sizes, against the real Swiss data files over 1800-2400 at one-day
+# steps (see POSITION_FLAGS above): apparent minus geometric is up to 60.54
+# arcsec for Mercury, 44.77 Venus, 38.97 Mars, 30.06 Jupiter, 27.25 Saturn,
+# 20.85 Sun and 0.76 Moon, 0.0146 for the true node and exactly 0 for the
+# mean node (an analytical element, with no light-time); the two node models
+# differ by up to 1.981465100 deg (LUNAR_NODE_MODEL above).
+#
+# HOW A NON-DECLARED CONVENTION IS COMPUTED. The declared pair keeps reaching
+# swisseph through the library path the import-time pins govern
+# (``drik.dhasavarga`` and ``drik.planets_in_retrograde`` read the pinned
+# ``drik.PLANET_FLAGS`` and ``drik.planet_list``), so every tripwire on those
+# pins still guards the default, and a request that does not name a
+# convention is answered by unchanged code. Any other convention is computed
+# by ``natal_positions`` below, which takes the flag word and the node body as
+# ARGUMENTS of one call: nothing module-level is read for them and nothing is
+# written, so two requests on two threads cannot see each other's choice. The
+# per-call path is not a second opinion -- given the declared conventions it
+# returns the library path's answer bit for bit (pinned by
+# tests/test_position_conventions.py::test_the_per_call_path_reproduces_the_library_path_bit_for_bit),
+# so the two paths differ by the convention and nothing else.
+# ---------------------------------------------------------------------------
+NODE_MODELS: tuple[str, ...] = ("true", "mean")
+POSITION_TYPES: tuple[str, ...] = ("geometric", "apparent")
+
+_NODE_MODEL_BODIES: dict[str, int] = {"true": swe.TRUE_NODE, "mean": swe.MEAN_NODE}
+
+# Derived from the declared word, never declared a second time: the declared
+# position type is whichever one POSITION_FLAGS already is.
+_DECLARED_POSITION_TYPE = "geometric" if POSITION_FLAGS & swe.FLG_TRUEPOS else "apparent"
+
+
+@dataclass(frozen=True)
+class PositionConventions:
+    """One chart's astronomical conventions. Immutable, and validated on
+    construction: an unknown name raises rather than computing something
+    nobody asked for. The defaults ARE the module declarations."""
+
+    node_model: str = LUNAR_NODE_MODEL
+    position_type: str = _DECLARED_POSITION_TYPE
+
+    def __post_init__(self) -> None:
+        if self.node_model not in NODE_MODELS:
+            raise ValueError(
+                f"unknown node model {self.node_model!r}: expected one of {list(NODE_MODELS)}"
+            )
+        if self.position_type not in POSITION_TYPES:
+            raise ValueError(
+                f"unknown position type {self.position_type!r}: expected one of "
+                f"{list(POSITION_TYPES)}"
+            )
+
+    @property
+    def flags(self) -> int:
+        """The swisseph flag word for this position type: the declared word
+        with FLG_TRUEPOS set (geometric) or cleared (apparent), every other
+        bit -- data source, speed, sidereal frame -- exactly as declared."""
+        if self.position_type == "geometric":
+            return POSITION_FLAGS | swe.FLG_TRUEPOS
+        return POSITION_FLAGS & ~swe.FLG_TRUEPOS
+
+    @property
+    def node_body(self) -> int:
+        """The swisseph body Rahu is computed as; Ketu is always Rahu + 180."""
+        return _NODE_MODEL_BODIES[self.node_model]
+
+
+DECLARED_CONVENTIONS = PositionConventions()
+
+
+def _verify_declared_conventions() -> None:
+    """The default conventions must BE the declarations, or refuse to start."""
+    if (DECLARED_CONVENTIONS.flags != POSITION_FLAGS
+            or DECLARED_CONVENTIONS.node_body != LUNAR_NODE_BODY):
+        raise RuntimeError(
+            "the default position conventions disagree with the module declarations: "
+            f"flags {describe_position_flags(DECLARED_CONVENTIONS.flags)} vs declared "
+            f"{describe_position_flags(POSITION_FLAGS)}, node body "
+            f"{DECLARED_CONVENTIONS.node_body} vs declared {LUNAR_NODE_BODY}. Refusing to "
+            "serve a default chart under conventions nobody declared."
+        )
+
+
+_verify_declared_conventions()
+
+# Ketu is never computed on its own: the library derives it from Rahu's
+# longitude (Rahu + 180 deg), and so does natal_positions.
+_RAHU_NAME, _KETU_NAME = "Rahu", "Ketu"
+# Sun and Moon never retrograde, and the library does not ask about them.
+_NEVER_RETROGRADE = frozenset({"Sun", "Moon"})
+
+
+@serialized_ephemeris
+def natal_positions(
+    jd_utc: float, conventions: PositionConventions
+) -> tuple[list[list], list[int]]:
+    """``(positions, retrograde_ids)`` for one instant under *conventions*.
+
+    The shapes are the library chart path's, so a chart is built from either
+    without a second code path: ``positions`` is ``drik.dhasavarga(jd, place, 1)``'s
+    ``[[pyjhora_id, (sign_index, degrees_in_sign)], ...]`` sorted by id, and
+    ``retrograde_ids`` is ``drik.planets_in_retrograde``'s list of pyjhora ids
+    whose longitude speed is negative (the luminaries are never asked about).
+    The arithmetic is the library's own, step for step -- the same modulo, the
+    same ``drik.dasavarga_from_long`` sign split, Ketu as Rahu + 180 -- which is
+    what makes the declared conventions reproduce it bit for bit. *jd_utc* is a
+    true UTC Julian Day (see the Julian Day discipline in CLAUDE.md).
+
+    The flag word and the node body are this call's ARGUMENTS: no module
+    global is read for them and none is written, so concurrent calls under
+    different conventions cannot see each other. Graha names resolve to
+    swisseph bodies through ``_GRAHA_SWE_BODY`` (the id-space boundary above)
+    and to pyjhora ids through ``PLANETS``; the node body is the convention's.
+    """
+    # Re-asserted on top of the decorator's per-thread guarantee, as
+    # Chart._compute does: every call below reads the thread's sidereal mode.
+    drik.set_ayanamsa_mode('LAHIRI')
+    flags = conventions.flags
+    positions: list[list] = []
+    retrograde: list[int] = []
+    for graha in PLANETS:
+        if graha == _KETU_NAME:
+            continue
+        body = conventions.node_body if graha == _RAHU_NAME else _GRAHA_SWE_BODY[graha]
+        values, _ = swe.calc_ut(jd_utc, body, flags=flags)
+        # The library normalises twice (once in sidereal_longitude, once after
+        # adding a zero progression correction); both are the identity on a
+        # value already in [0, 360), so one is the same bits.
+        longitude = values[0] % 360
+        positions.append([PLANETS.index(graha), drik.dasavarga_from_long(longitude, 1)])
+        negative_speed = values[3] < 0
+        if graha not in _NEVER_RETROGRADE and negative_speed:
+            retrograde.append(PLANETS.index(graha))
+        if graha == _RAHU_NAME:
+            ketu = (longitude + 180) % 360
+            positions.append([PLANETS.index(_KETU_NAME), drik.dasavarga_from_long(ketu, 1)])
+            if negative_speed:
+                retrograde.append(PLANETS.index(_KETU_NAME))
+    positions.sort(key=lambda entry: entry[0])
+    retrograde.sort()
+    return positions, retrograde
 
 
 NAKSHATRAS = [

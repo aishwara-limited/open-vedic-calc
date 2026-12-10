@@ -112,6 +112,10 @@ def test_every_c_library_entry_point_is_serialized():
         # it reads the thread's sidereal mode, so it needs the per-thread
         # state the decorator applies as well as the lock.
         utils.sidereal_houses,
+        # A chart's positions under a non-declared position convention: the
+        # flag word and node body are per-call arguments, and the thread's
+        # sidereal mode is read, so it needs the state as well as the lock.
+        utils.natal_positions,
     ]
     for fn in entry_points:
         assert getattr(fn, "_holds_ephemeris_lock", False), (
