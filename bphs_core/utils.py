@@ -289,9 +289,10 @@ apply_lunar_node_model()
 # declaring the two inert flags used to buy: they could not become live silently.
 # Measured cost if the invariant were violated: with TRUEPOS cleared the two
 # words separate by exactly what gravitational deflection is worth -- up to
-# 3.1457 arcsec at one-day steps over 1800-01-01..2400-12-31 (Saturn,
-# 2181-07-16), and at least 4.1067 arcsec at a finer instant (Saturn,
-# 2285-01-16 05:13:10 UT) -- and FLG_NOABERR up to 20.9886 arcsec (Venus,
+# 3.3388 arcsec at one-day steps over 1800-01-01..2400-12-31 (Jupiter,
+# 1866-01-01; Saturn's daily maximum is 3.1457, 2181-07-16), and at least
+# 4.1067 arcsec at a finer instant (Saturn, 2285-01-16 05:13:10 UT) -- and
+# FLG_NOABERR up to 20.9886 arcsec (Venus,
 # 1926-02-08). (An earlier figure here, 0.128869 arcsec over 72 graha-epoch
 # pairs, came from a sample that missed every superior conjunction, where
 # deflection peaks; the one-day scan below supersedes it.)
@@ -327,8 +328,8 @@ apply_lunar_node_model()
 # flag word moved and NO golden in this repository could have caught it -- the
 # served numbers were bit-identical. The 576 is inert, but inert CONDITIONALLY,
 # masked by another flag inherited from the same undeclared source: clear
-# FLG_TRUEPOS and FLG_NOGDEFL is worth up to 3.1457 arcsec at one-day steps
-# (Saturn, 2181-07-16; at least 4.1067 arcsec at a finer instant, Saturn
+# FLG_TRUEPOS and FLG_NOGDEFL is worth up to 3.3388 arcsec at one-day steps
+# (Jupiter, 1866-01-01; at least 4.1067 arcsec at a finer instant, Saturn
 # 2285-01-16 05:13:10 UT) and FLG_NOABERR up to 20.9886 arcsec (Venus,
 # 1926-02-08). The figures first recorded here, 0.0711 and 20.8557 arcsec,
 # were sampled at century steps, which never landed near a superior
@@ -1416,8 +1417,10 @@ def graha_ecliptic_latitude(jd_utc: float, graha: str) -> float:
 # elongation shrinks and collapses towards the centre of the disc). That is
 # why the figures ABOVE POSITION_FLAGS (60.5421 for Mercury, ...) are smaller:
 # they were measured on a word that suppressed deflection. Deflection itself is
-# worth up to 3.1457 arcsec daily (Saturn, 2181-07-16) and 4.1067 arcsec at the
-# refined Saturn instant. The two node models differ by up to 1.981465100 deg
+# worth up to 3.3388 arcsec daily (Jupiter, 1866-01-01; per graha: Jupiter
+# 3.3388, Saturn 3.1457, Mars 2.5968, Venus 1.9080, Mercury 1.3063, and exactly
+# 0 for the Sun, the Moon and the node) and 4.1067 arcsec at the refined Saturn
+# instant. The two node models differ by up to 1.981465100 deg
 # (LUNAR_NODE_MODEL above).
 #
 # HOW A NON-DECLARED CONVENTION IS COMPUTED. The declared pair keeps reaching

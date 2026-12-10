@@ -396,8 +396,9 @@ class RefusesConventionsSelector(BaseModel):
     with nothing to say so. Every request body model inherits it (every
     person-shaped model through BoundedPersonFields, and the two whose top level
     is not a person -- FamilyLagnaShuddhiRequest and CompatRequest -- directly),
-    and only a model that DECLARES the field (ChartRequest) gets past it.
-    tests/test_position_conventions.py::test_every_request_model_outside_the_chart_refuses_the_selector
+    and only a model that DECLARES the field (ChartRequest, DashaRequest) gets
+    past it.
+    tests/test_position_conventions.py::test_every_request_model_outside_the_serving_routes_refuses_the_selector
     derives the set of request models from the application's own routes, so a new
     route or model that would drop the key reds there.
     """
@@ -408,9 +409,9 @@ class RefusesConventionsSelector(BaseModel):
         if (isinstance(data, dict) and _CONVENTIONS_FIELD in data
                 and _CONVENTIONS_FIELD not in cls.model_fields):
             raise ValueError(
-                "'conventions' is accepted only by POST /v1/chart; this request "
-                "is computed under the declared conventions (true node, geometric "
-                "positions) and would otherwise ignore it"
+                "'conventions' is accepted only by POST /v1/chart and POST /v1/dashas; "
+                "this request is computed under the declared conventions (true node, "
+                "geometric positions) and would otherwise ignore it"
             )
         return data
 
@@ -445,7 +446,8 @@ PositionType = Literal["geometric", "apparent"]
 
 
 class PositionConventionsIn(BaseModel):
-    """Per-request astronomical conventions for ``POST /v1/chart``.
+    """Per-request astronomical conventions for ``POST /v1/chart`` and
+    ``POST /v1/dashas``.
 
     Both members are optional; an omitted member takes the declared default.
     Closed enums with unknown keys forbidden: a misspelt value or key is a 422,
@@ -505,6 +507,20 @@ class ChartRequest(PersonalDataIn):
 class DashaRequest(PersonalDataIn):
     from_date: BoundedFromDate
     to_date: BoundedToDate
+    conventions: PositionConventionsIn | None = Field(
+        default=None,
+        description=(
+            "Optional astronomical conventions for the natal Moon every period is "
+            "projected from. position_type moves the Moon (apparent: light-time and "
+            "aberration, under 1 arcsec) and so every boundary; node_model moves no "
+            "boundary -- no dasha served here reads a node's position -- and is "
+            "accepted and echoed so the selector means the same on every route that "
+            "serves it. Omitted (or null): the declared conventions, and the response "
+            "is the bare list of periods served before this field existed. Present "
+            "(even {}): the response is an object, {'periods': [...], 'conventions': "
+            "{...}}, echoing the conventions the timeline was computed under."
+        ),
+    )
     # Only these two dasha systems are computed (get_dasha_timeline). Restricting
     # the element type to a Literal rejects unknown values at the boundary instead
     # of silently dropping them (an unknown system would otherwise be ignored,
@@ -639,6 +655,15 @@ class DashaPeriodOut(BaseModel):
     start_date: datetime
     end_date: datetime
     duration_years: float
+
+
+class DashaTimelineWithConventions(BaseModel):
+    """The ``/v1/dashas`` answer to a request that carried a ``conventions``
+    selector: the same periods the bare-list answer would carry under those
+    conventions, plus the conventions they were computed under. A request
+    without the selector keeps the bare list, byte for byte."""
+    periods: list[DashaPeriodOut]
+    conventions: PositionConventionsOut
 
 
 # --- Yogas ---

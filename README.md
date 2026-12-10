@@ -87,8 +87,8 @@ that differs from another tool can be explained rather than guessed at:
 | Choice | This service | Where it is set |
 |---|---|---|
 | Ayanamsa | **Lahiri** (Chitrapaksha) | `bphs_core/utils.py` |
-| Lunar nodes (Rahu / Ketu) | **True (osculating) node**; Ketu = Rahu + 180°. A `/chart` request may ask for the mean node instead ([below](#chart-choosing-the-position-conventions)) | `bphs_core/utils.py`, `LUNAR_NODE_MODEL` |
-| Planetary position frame | **Geometric** (`FLG_TRUEPOS`), sidereal, geocentric — flag word `65810`. A `/chart` request may ask for apparent positions instead ([below](#chart-choosing-the-position-conventions)) | `bphs_core/utils.py`, `POSITION_FLAGS` |
+| Lunar nodes (Rahu / Ketu) | **True (osculating) node**; Ketu = Rahu + 180°. A `/chart` or `/dashas` request may ask for the mean node instead ([below](#chart-choosing-the-position-conventions)) | `bphs_core/utils.py`, `LUNAR_NODE_MODEL` |
+| Planetary position frame | **Geometric** (`FLG_TRUEPOS`), sidereal, geocentric — flag word `65810`. A `/chart` or `/dashas` request may ask for apparent positions instead ([below](#chart-choosing-the-position-conventions)) | `bphs_core/utils.py`, `POSITION_FLAGS` |
 | Primary house frame | **Whole-sign**, counted from the lagna sign | `bphs_core/chart.py` |
 | Bhava-Chalit cusps | Sidereal **Placidus**, supplementary only | `chalit_cusps` in the chart response |
 | Ascendant and cusps | Computed directly from the Swiss Ephemeris sidereal house call, not from the chart library, in the **same frame as the planets**: nutation in longitude and the mean ayanamsa both removed — flag word `HOUSE_FLAGS` | `bphs_core/utils.py`, `sidereal_houses` |
@@ -268,13 +268,17 @@ pair for that chart alone, with the optional `conventions` object:
   Ephemeris flag word the positions were requested with.
 - **Validation is closed.** Any other value, any other key inside `conventions`
   (a misspelling is not ignored), or a non-object is a `422`. The selector is
-  served by `/chart` only. Sending `conventions` anywhere else is a `422` — on
-  every other `POST /v1/` route (`/strength`, `/yogas`, `/special-points`,
-  `/profile`, `/dashas`, `/transits`, `/compat`, `/muhurat`,
-  `/muhurat/lagna-shuddhi`, `/muhurat/family-lagna-shuddhi` and both `/async`
-  submit forms), at the top level of the body and on any person inside it (a
-  `/compat` person, a family member) — because those routes compute under the
-  declared conventions and would otherwise drop the key silently.
+  served by `/chart` and `/dashas` only ([below](#dashas-the-same-selector)).
+  Sending `conventions` anywhere else is a `422` — on every other `POST /v1/`
+  route (`/strength`, `/yogas`, `/special-points`, `/profile`, `/transits`,
+  `/compat`, `/muhurat`, `/muhurat/lagna-shuddhi`,
+  `/muhurat/family-lagna-shuddhi` and both `/async` submit forms), at the top
+  level of the body and on any person inside it (a `/compat` person, a family
+  member) — because those routes compute under the declared conventions and
+  would otherwise drop the key silently. **That includes `"conventions": null`:**
+  on the two routes that accept the field, `null` means "no selector" and is
+  answered as if the key were absent; on every other route the key itself is
+  refused, whatever its value, so `null` is a `422` there too.
 - **"Apparent" here is apparent in the sidereal frame.** Swiss Ephemeris applies
   no nutation to a sidereal position — the zodiac is measured from the mean
   equinox of date — so `apparent` and `geometric` differ by exactly light-time,
@@ -291,6 +295,45 @@ gandanta, every divisional chart, and the per-planet rashi drishti. Nothing that
 reads no graha longitude can move: the lagna and its lord, the yoga karaka, the
 ayanamsa, the house system, the Bhava-Chalit cusps and the rashi drishti sign
 table. Rahu and Ketu are served retrograde under either node model.
+
+#### Dashas: the same selector
+
+`/dashas` accepts the same `conventions` object, with the same values, defaults
+and validation. Every period it serves — each Vimshottari mahadasha and
+antardasha, each Yogini dasha — is projected arithmetically from **one** number,
+the natal Moon's sidereal longitude: the Moon's nakshatra picks the first lord,
+and the fraction of that nakshatra already traversed at birth is the fraction of
+the first dasha already elapsed. So:
+
+- **`position_type` moves every boundary.** The apparent Moon is where it is
+  *seen* — light-time and aberration applied, under 1″ from the geometric Moon,
+  and always behind it. A Moon `d` degrees further on has elapsed
+  `d / (360/27) × Y` more of a first dasha of `Y` years, so every boundary of
+  that system moves by the same interval. Measured on the real Swiss data for a
+  synthetic 1950-06-15 06:00 (UTC+5:30) birth: the apparent Moon is **0.6761″**
+  behind the geometric one, 97.7% of the way through Rohini, so the Moon
+  mahadasha — and every Vimshottari boundary after it — falls **+4445.1 s**
+  (1 h 14 min) **later**, and every Yogini boundary (Siddha, 7 years) **+3111.6 s**
+  later. The shift is that large only because a nakshatra is 48000″ and a
+  dasha is years long; it can still move a boundary across a calendar date.
+- **`node_model` moves nothing on this route, and is accepted anyway.** No
+  dasha served here reads a node's *position* — Rahu and Ketu appear only as
+  dasha lords — and the node model does not move the Moon, so the mean-node and
+  true-node timelines are identical to the microsecond. It is accepted and
+  echoed so that one selector means the same thing on every route that serves
+  it, rather than being a `422` on one route and accepted on the other.
+- **Without the selector** (omitted, or `null`) the response is the bare JSON
+  **list** of periods, exactly as before, byte for byte.
+- **With the selector** (even `{}`) the response is an **object** carrying the
+  same periods and the echo, because a list has nowhere to put one:
+
+  ```json
+  {"periods": [{"lord": "Moon", "level": "mahadasha", "system": "vimshottari", "...": "..."}],
+   "conventions": {"node_model": "true", "position_type": "apparent", "position_flags": 65794}}
+  ```
+
+  The shape follows the request alone — a caller that never sends
+  `conventions` never sees the object.
 
 ### Muhurat: the event's place and zone
 

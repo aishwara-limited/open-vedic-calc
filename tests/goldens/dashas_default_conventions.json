@@ -1,0 +1,201 @@
+{
+  "_comment": [
+    "SHA-256 of the exact POST /v1/dashas response body for each request",
+    "below, sent WITHOUT a conventions selector, one table per ephemeris",
+    "runtime. Recorded from the service at recorded_from_commit, the commit",
+    "the dasha conventions selector was built on, so the table pins what a",
+    "caller that never sends the selector was served before /v1/dashas",
+    "accepted it. Asserted by tests/test_dasha_conventions.py. Re-record",
+    "ONLY in a change that deliberately moves the default timeline, and say",
+    "so in that change's description."
+  ],
+  "recorded_from_commit": "b72f053b6db3b615c5e1a2401a53ca39bbc1a20d",
+  "requests": {
+    "node_flip": {
+      "birth_date": "1952-06-20",
+      "birth_place": "Sample City",
+      "birth_time": "12:00:00",
+      "from_date": "1952-06-20",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "node_flip",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": 5.5,
+      "to_date": "2052-01-01"
+    },
+    "pada_flip": {
+      "birth_date": "1952-10-01",
+      "birth_place": "Sample City",
+      "birth_time": "12:00:00",
+      "from_date": "1952-10-01",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "pada_flip",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": 5.5,
+      "to_date": "2052-01-01"
+    },
+    "polar": {
+      "birth_date": "2010-12-21",
+      "birth_place": "Sample City",
+      "birth_time": "10:00:00",
+      "from_date": "2010-12-21",
+      "latitude": 69.6,
+      "longitude": 18.9,
+      "name": "polar",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": 1.0,
+      "to_date": "2110-01-01"
+    },
+    "sample_a": {
+      "birth_date": "1950-06-15",
+      "birth_place": "Sample City",
+      "birth_time": "06:00:00",
+      "from_date": "1950-06-15",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "sample_a",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": 5.5,
+      "to_date": "2050-01-01"
+    },
+    "sample_a_default_systems": {
+      "birth_date": "1950-06-15",
+      "birth_place": "Sample City",
+      "birth_time": "06:00:00",
+      "from_date": "1950-06-15",
+      "latitude": 7.0,
+      "longitude": 80.0,
+      "name": "sample_a",
+      "timezone_offset_hours": 5.5,
+      "to_date": "2050-01-01"
+    },
+    "sample_b": {
+      "birth_date": "1975-12-01",
+      "birth_place": "Sample City",
+      "birth_time": "12:30:00",
+      "from_date": "1975-12-01",
+      "latitude": 6.9,
+      "longitude": 79.8,
+      "name": "sample_b",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": 5.5,
+      "to_date": "2075-01-01"
+    },
+    "sample_c": {
+      "birth_date": "2000-03-21",
+      "birth_place": "Sample City",
+      "birth_time": "09:00:00",
+      "from_date": "2000-03-21",
+      "latitude": 6.9,
+      "longitude": 79.8,
+      "name": "sample_c",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": 5.5,
+      "to_date": "2100-01-01"
+    },
+    "south_west": {
+      "birth_date": "1988-08-08",
+      "birth_place": "Sample City",
+      "birth_time": "21:45:00",
+      "from_date": "1988-08-08",
+      "latitude": -34.6,
+      "longitude": -58.4,
+      "name": "south_west",
+      "systems": [
+        "vimshottari",
+        "yogini"
+      ],
+      "timezone_offset_hours": -3.0,
+      "to_date": "2088-01-01"
+    }
+  },
+  "responses": {
+    "moshier": {
+      "node_flip": {
+        "bytes": 15903,
+        "sha256": "448c2e9257ed2c3e6fa15d38c347c6a74dc43e2fac9668f0fd9e914070d269d8"
+      },
+      "pada_flip": {
+        "bytes": 15740,
+        "sha256": "e63c01fd23051e9c2d766844e14136d5d4067fc96fa28f9cd153a24a875d8b9b"
+      },
+      "polar": {
+        "bytes": 14885,
+        "sha256": "f47fefd43ef4b3263df950768c4e31562ec81a72e62679a2f3f7fccdafe9f0d8"
+      },
+      "sample_a": {
+        "bytes": 15394,
+        "sha256": "b50765a30899ceb1067c49b29eb31f0206e59775dcb19651ac2a5d1780abb495"
+      },
+      "sample_a_default_systems": {
+        "bytes": 11602,
+        "sha256": "38b8e7dce2a4b7eb9ab7518c2c2b6fe61f988044c608d9173d0a3a9300537265"
+      },
+      "sample_b": {
+        "bytes": 16413,
+        "sha256": "6b5aa9535c04c2807b14bdcfd37978c5bcdce38bc55408a36bdd118a49cd8f6c"
+      },
+      "sample_c": {
+        "bytes": 15728,
+        "sha256": "7f0411b7c9e14d1eb1ef40745327cf94a036844654d2b3e77e64a41db3368512"
+      },
+      "south_west": {
+        "bytes": 15896,
+        "sha256": "2d45e5e69bc4f05856e090ea916ff9fac1787d219801bf157c6811205babee5b"
+      }
+    },
+    "swiss": {
+      "node_flip": {
+        "bytes": 15903,
+        "sha256": "ec51932111bd6e2303e6f42a5d610b3d442ed6dad515dcc8df9d92820dfe505d"
+      },
+      "pada_flip": {
+        "bytes": 15740,
+        "sha256": "9c0a3a9c9c9d71057d813caf1c9ebbc730058b3b7e7daedd34cbe2e31f93c279"
+      },
+      "polar": {
+        "bytes": 14885,
+        "sha256": "755d4c2071045af092ff1f6555fccbd8c53c3aad7e9c90dd5934508acb59c3b2"
+      },
+      "sample_a": {
+        "bytes": 15394,
+        "sha256": "0a72157f95b9eb504772f873bf5fb30dbfa7d5aaa515d02ff5180e80ee9f783f"
+      },
+      "sample_a_default_systems": {
+        "bytes": 11602,
+        "sha256": "7577c4396cb55692caff0290586374dc55d64bcc79dd861b69c2fd6c7c996714"
+      },
+      "sample_b": {
+        "bytes": 16413,
+        "sha256": "a019e0c4a0e849a79cb7fc51271f194503ab45282a725f4cb96c31775d0834c5"
+      },
+      "sample_c": {
+        "bytes": 15728,
+        "sha256": "4a9366cd737a8f7b44ec4acd6c66b750cf0341a53c7ec29311d17ea85b7f6272"
+      },
+      "south_west": {
+        "bytes": 15896,
+        "sha256": "1247b6ecdc1ed42606e62856dd049bc621b3b3947e3eac7ac84bd89e2486e0c4"
+      }
+    }
+  }
+}

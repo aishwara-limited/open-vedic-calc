@@ -1,5 +1,9 @@
 """The per-request position-conventions selector on ``POST /v1/chart``.
 
+(``POST /v1/dashas`` serves the same selector; its own contract is
+tests/test_dasha_conventions.py. The route audit and the concurrency test here
+cover both routes.)
+
 WHAT THE SELECTOR IS
 --------------------
 Two astronomical conventions decide every graha longitude this engine serves,
@@ -334,12 +338,18 @@ def test_a_null_selector_means_no_selector() -> None:
     assert r.json() == _post(SAMPLE_A).json()
 
 
+# The refusal names every route that DOES serve the selector, so a caller who
+# sent it to the wrong one is told where it belongs.
+_SERVED_BY = "accepted only by POST /v1/chart and POST /v1/dashas"
+# The routes that serve the selector; every other POST route refuses it.
+_SERVING_ROUTES = {"/v1/chart": "ChartRequest", "/v1/dashas": "DashaRequest"}
+
+
 @pytest.mark.parametrize("path,extra", [
     ("/v1/strength", {}),
     ("/v1/yogas", {}),
     ("/v1/special-points", {}),
     ("/v1/profile", {}),
-    ("/v1/dashas", {"from_date": "2020-01-01", "to_date": "2021-01-01"}),
     ("/v1/transits", {"at_date": "2026-01-01"}),
 ])
 def test_the_selector_is_refused_where_it_is_not_served(path, extra) -> None:
@@ -349,7 +359,7 @@ def test_the_selector_is_refused_where_it_is_not_served(path, extra) -> None:
     body = {**SAMPLE_A, **extra, "conventions": {"node_model": "mean"}}
     r = _post(body, path)
     assert r.status_code == 422, (path, r.status_code, r.text[:300])
-    assert "/v1/chart" in r.text, r.text
+    assert _SERVED_BY in r.text, r.text
     assert _post({**SAMPLE_A, **extra}, path).status_code == 200
 
 
@@ -393,7 +403,7 @@ def test_the_selector_is_refused_at_the_top_of_every_other_route(path, value) ->
     body, _ = _ELECTIONAL_AND_COMPAT_ROUTES[path]
     r = _post({**body, "conventions": value}, path)
     assert r.status_code == 422, (path, value, r.status_code, r.text[:300])
-    assert "/v1/chart" in r.text, r.text[:300]
+    assert _SERVED_BY in r.text, r.text[:300]
 
 
 @pytest.mark.parametrize("path", ["/v1/muhurat/family-lagna-shuddhi",
@@ -402,7 +412,7 @@ def test_the_selector_is_refused_at_the_top_of_every_other_route(path, value) ->
 def test_the_selector_is_refused_on_a_family_member(path, value) -> None:
     r = _post(_with_member_selector(_FAMILY_REQ, value), path)
     assert r.status_code == 422, (path, value, r.status_code, r.text[:300])
-    assert "/v1/chart" in r.text, r.text[:300]
+    assert _SERVED_BY in r.text, r.text[:300]
 
 
 @pytest.mark.parametrize("path", sorted(_ELECTIONAL_AND_COMPAT_ROUTES))
@@ -449,12 +459,14 @@ def _request_models_reachable_from_every_post_route() -> dict[str, set]:
     return by_route
 
 
-def test_every_request_model_outside_the_chart_refuses_the_selector() -> None:
+def test_every_request_model_outside_the_serving_routes_refuses_the_selector() -> None:
     """The audit, as a test: walk every POST route's body model and every model
-    nested in it. Each must either DECLARE ``conventions`` (only ChartRequest and
-    the selector's own model) or refuse the key before anything else is
-    validated. A new route or request model that would drop the key silently
-    reds here the day it lands."""
+    nested in it. Exactly the two serving routes' own request models DECLARE
+    ``conventions`` (ChartRequest, DashaRequest) -- plus the selector's own
+    model, which refuses it as an unknown key -- and every other model refuses
+    the key before anything else is validated. A new route or request model that
+    would drop the key silently reds here the day it lands, and so does a third
+    route starting to accept it without this audit being told."""
     by_route = _request_models_reachable_from_every_post_route()
     assert len(by_route) >= 13, sorted(by_route)
     models = set().union(*by_route.values())
@@ -462,9 +474,22 @@ def test_every_request_model_outside_the_chart_refuses_the_selector() -> None:
     assert {"ChartRequest", "PersonalDataIn", "DashaRequest", "TransitRequest",
             "MuhurtRequest", "LagnaShuddhiRequest", "FamilyLagnaShuddhiRequest",
             "FamilyMember", "CompatRequest", "PositionConventionsIn"} <= names, names
+
+    # Route by route: the ROOT body model accepts the selector exactly on the
+    # serving routes and refuses it on every other one.
+    for path, route_models in by_route.items():
+        accepting = {m.__name__ for m in route_models if "conventions" in m.model_fields}
+        expected = {_SERVING_ROUTES[path]} if path in _SERVING_ROUTES else set()
+        assert accepting == expected, (path, accepting)
+    for path, model_name in _SERVING_ROUTES.items():
+        assert path in by_route, path
+        model = getattr(schemas, model_name)
+        assert model.model_fields["conventions"].annotation == (
+            schemas.PositionConventionsIn | None), model_name
+
     refusing = set()
     for model in models:
-        if model is schemas.ChartRequest:
+        if model.__name__ in _SERVING_ROUTES.values():
             assert "conventions" in model.model_fields
             continue
         with pytest.raises(Exception) as caught:
@@ -472,9 +497,9 @@ def test_every_request_model_outside_the_chart_refuses_the_selector() -> None:
         if model is schemas.PositionConventionsIn:
             assert "extra" in str(caught.value).lower(), caught.value
             continue
-        assert "accepted only by POST /v1/chart" in str(caught.value), (model.__name__, caught.value)
+        assert _SERVED_BY in str(caught.value), (model.__name__, caught.value)
         refusing.add(model.__name__)
-    assert refusing == names - {"ChartRequest", "PositionConventionsIn"}
+    assert refusing == names - {*_SERVING_ROUTES.values(), "PositionConventionsIn"}
 
 
 def test_the_wire_enums_are_the_engines_enums() -> None:
@@ -847,33 +872,58 @@ def _answer(body: dict, selector) -> str:
     return json.dumps(jsonable_encoder(app_main.chart_endpoint(request)), sort_keys=True)
 
 
+def _dasha_answer(body: dict, selector) -> str:
+    """The /v1/dashas answer for *body*: a century of both dasha systems."""
+    year = int(body["birth_date"][:4])
+    timeline = {**body, "from_date": body["birth_date"], "to_date": f"{year + 100}-01-01",
+                "systems": ["vimshottari", "yogini"]}
+    request = schemas.DashaRequest(**(timeline if selector is None else _with(timeline, selector)))
+    return json.dumps(jsonable_encoder(app_main.dashas_endpoint(request)), sort_keys=True)
+
+
+_ANSWERERS = {"chart": _answer, "dashas": _dasha_answer}
+
+
 def test_concurrent_default_and_alternative_requests_do_not_cross_contaminate() -> None:
+    """Chart AND dasha requests, under every convention, interleaved on threads
+    in shuffled waves: each answer must equal the same request answered alone,
+    and no declaration or library global may move."""
     selectors = [None, *_ALTERNATIVES]
     bodies = [NODE_FLIP, PADA_FLIP, _SOUTH_WEST]
-    jobs = [(b["name"], i, b, s) for b in bodies for i, s in enumerate(selectors)]
+    jobs = [(route, b["name"], i, b, s)
+            for route in _ANSWERERS for b in bodies for i, s in enumerate(selectors)]
     pins_before = _pins()
-    reference = {(name, i): _answer(body, s) for name, i, body, s in jobs}
-    # Non-vacuous: every convention answers each chart differently.
+    reference = {(route, name, i): _ANSWERERS[route](body, s)
+                 for route, name, i, body, s in jobs}
+    # Non-vacuous: every convention answers each chart differently; for the
+    # dasha timeline the position type does (the node model moves no Moon, so
+    # it moves no boundary -- only the echo, which differs too).
+    for route in _ANSWERERS:
+        for name in {b["name"] for b in bodies}:
+            answers = {reference[(route, name, i)] for i in range(len(selectors))}
+            assert len(answers) == len(selectors), (route, name)
     for name in {b["name"] for b in bodies}:
-        assert len({reference[(name, i)] for i in range(len(selectors))}) == len(selectors), name
+        geometric = json.loads(reference[("dashas", name, 0)])
+        apparent = json.loads(reference[("dashas", name, 2)])["periods"]
+        assert geometric != apparent, name
 
     mismatches: list[str] = []
     errors: list[str] = []
     ran = 0
     lock = threading.Lock()
 
-    def run(wave: int, name: str, i: int, body: dict, selector) -> None:
+    def run(wave: int, route: str, name: str, i: int, body: dict, selector) -> None:
         nonlocal ran
         try:
-            got = _answer(body, selector)
+            got = _ANSWERERS[route](body, selector)
         except BaseException as exc:  # recorded, then asserted below
             with lock:
-                errors.append(f"wave {wave} {name}/{i}: {type(exc).__name__}: {exc}")
+                errors.append(f"wave {wave} {route} {name}/{i}: {type(exc).__name__}: {exc}")
             return
         with lock:
             ran += 1
-            if got != reference[(name, i)]:
-                mismatches.append(f"wave {wave} {name}/{i}")
+            if got != reference[(route, name, i)]:
+                mismatches.append(f"wave {wave} {route} {name}/{i}")
 
     rng = random.Random(7)
     waves = 12
