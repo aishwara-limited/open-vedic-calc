@@ -99,8 +99,8 @@ from bphs_core import utils
 limit, waves, people = int(sys.argv[1]), int(sys.argv[2]), json.loads(sys.argv[3])
 A, B, C, E = people
 calls = [
-    ("chart A", lambda: m.chart_endpoint(S.PersonalDataIn(**A))),
-    ("chart B", lambda: m.chart_endpoint(S.PersonalDataIn(**B))),
+    ("chart A", lambda: m.chart_endpoint(S.ChartRequest(**A))),
+    ("chart B", lambda: m.chart_endpoint(S.ChartRequest(**B))),
     ("dashas C", lambda: m.dashas_endpoint(
         S.DashaRequest(**C, from_date="2026-01-01", to_date="2031-01-01"))),
     ("transits B", lambda: m.transits_endpoint(S.TransitRequest(**B, at_date="2026-10-18"))),

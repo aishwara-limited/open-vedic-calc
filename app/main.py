@@ -35,6 +35,7 @@ from .auth import require_token
 from .jobs import job_store
 from .schemas import (
     BhavabalaItem,
+    ChartRequest,
     ChartResponse,
     CompatRequest,
     CompatResponse,
@@ -60,6 +61,8 @@ from .schemas import (
     MuhurtResponse,
     PersonalDataIn,
     PlanetPlacement,
+    PositionConventionsIn,
+    PositionConventionsOut,
     ProfileResponse,
     RashiDrishti,
     RashiDrishtiPlanet,
@@ -462,10 +465,29 @@ def _chart_to_response(s: ChartSnapshot) -> ChartResponse:
     )
 
 
-def _get_chart(p: PersonalDataIn) -> tuple[Chart, ChartSnapshot]:
+def _get_chart(
+    p: PersonalDataIn,
+    conventions: utils.PositionConventions = utils.DECLARED_CONVENTIONS,
+) -> tuple[Chart, ChartSnapshot]:
     person = _to_personal_data(p)
-    chart = Chart(person)
+    chart = Chart(person, conventions)
     return chart, chart.snapshot()
+
+
+def _conventions_from_request(selector: PositionConventionsIn | None) -> utils.PositionConventions:
+    if selector is None:
+        return utils.DECLARED_CONVENTIONS
+    return utils.PositionConventions(
+        node_model=selector.node_model, position_type=selector.position_type
+    )
+
+
+def _conventions_to_schema(conventions: utils.PositionConventions) -> PositionConventionsOut:
+    return PositionConventionsOut(
+        node_model=conventions.node_model,
+        position_type=conventions.position_type,
+        position_flags=conventions.flags,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -473,9 +495,14 @@ def _get_chart(p: PersonalDataIn) -> tuple[Chart, ChartSnapshot]:
 # ---------------------------------------------------------------------------
 
 @app.post("/v1/chart", response_model=ChartResponse, dependencies=AUTH)
-def chart_endpoint(p: PersonalDataIn):
-    _, s = _get_chart(p)
-    return _chart_to_response(s)
+def chart_endpoint(req: ChartRequest):
+    _, s = _get_chart(req, _conventions_from_request(req.conventions))
+    response = _chart_to_response(s)
+    if req.conventions is not None:
+        # Echoed from the snapshot, i.e. from what the numbers were computed
+        # under, never copied from the request.
+        response.conventions = _conventions_to_schema(s.conventions)
+    return response
 
 
 @app.post("/v1/strength", response_model=StrengthResponse, dependencies=AUTH)
