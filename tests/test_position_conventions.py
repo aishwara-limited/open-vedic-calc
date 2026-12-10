@@ -352,11 +352,13 @@ _SERVING_ROUTES = {"/v1/chart": "ChartRequest", "/v1/dashas": "DashaRequest"}
     ("/v1/profile", {}),
     ("/v1/transits", {"at_date": "2026-01-01"}),
 ])
-def test_the_selector_is_refused_where_it_is_not_served(path, extra) -> None:
+@pytest.mark.parametrize("value", [{"node_model": "mean"}, None], ids=["selector", "null"])
+def test_the_selector_is_refused_where_it_is_not_served(path, extra, value) -> None:
     """Every other endpoint taking the chart's person shape would otherwise drop
     the key and answer under the declared conventions -- a caller asking for the
-    mean node would be handed the true node with nothing to say so."""
-    body = {**SAMPLE_A, **extra, "conventions": {"node_model": "mean"}}
+    mean node would be handed the true node with nothing to say so. The KEY is
+    refused, whatever its value: ``null`` included."""
+    body = {**SAMPLE_A, **extra, "conventions": value}
     r = _post(body, path)
     assert r.status_code == 422, (path, r.status_code, r.text[:300])
     assert _SERVED_BY in r.text, r.text
@@ -388,7 +390,12 @@ _ELECTIONAL_AND_COMPAT_ROUTES = {
     "/v1/muhurat/family-lagna-shuddhi/async": (_FAMILY_REQ, 202),
     "/v1/compat": (_COMPAT_REQ, 200),
 }
-_SELECTOR_VALUES = ({"node_model": "mean", "position_type": "apparent"}, {}, "garbage", 42)
+# None is on this list deliberately: on a route that does not serve the selector
+# the KEY is refused whatever its value, so "conventions": null is a 422 there
+# too -- it is "no selector" only on the two serving routes (pinned below by
+# test_a_null_selector_has_the_documented_outcome_on_every_post_route).
+_SELECTOR_VALUES = ({"node_model": "mean", "position_type": "apparent"}, {}, "garbage", 42, None)
+_SELECTOR_IDS = ["selector", "empty", "garbage", "int", "null"]
 
 
 def _with_member_selector(body: dict, value) -> dict:
@@ -398,7 +405,7 @@ def _with_member_selector(body: dict, value) -> dict:
 
 
 @pytest.mark.parametrize("path", sorted(_ELECTIONAL_AND_COMPAT_ROUTES))
-@pytest.mark.parametrize("value", _SELECTOR_VALUES, ids=["selector", "empty", "garbage", "int"])
+@pytest.mark.parametrize("value", _SELECTOR_VALUES, ids=_SELECTOR_IDS)
 def test_the_selector_is_refused_at_the_top_of_every_other_route(path, value) -> None:
     body, _ = _ELECTIONAL_AND_COMPAT_ROUTES[path]
     r = _post({**body, "conventions": value}, path)
@@ -408,7 +415,7 @@ def test_the_selector_is_refused_at_the_top_of_every_other_route(path, value) ->
 
 @pytest.mark.parametrize("path", ["/v1/muhurat/family-lagna-shuddhi",
                                   "/v1/muhurat/family-lagna-shuddhi/async"])
-@pytest.mark.parametrize("value", _SELECTOR_VALUES, ids=["selector", "empty", "garbage", "int"])
+@pytest.mark.parametrize("value", _SELECTOR_VALUES, ids=_SELECTOR_IDS)
 def test_the_selector_is_refused_on_a_family_member(path, value) -> None:
     r = _post(_with_member_selector(_FAMILY_REQ, value), path)
     assert r.status_code == 422, (path, value, r.status_code, r.text[:300])
@@ -422,6 +429,59 @@ def test_the_refusal_bodies_are_otherwise_accepted(path) -> None:
     body, status = _ELECTIONAL_AND_COMPAT_ROUTES[path]
     r = _post(body, path)
     assert r.status_code == status, (path, r.status_code, r.text[:300])
+
+
+# Every POST route, with the smallest body it serves and what "conventions":
+# null must do there. On the two serving routes null is "no selector": the
+# answer is the answer to the same body with the key omitted, byte for byte.
+# On every other route the key is refused whatever its value, null included.
+_NULL_IS_NO_SELECTOR = "null means no selector"
+_NULL_IS_REFUSED = "null is a 422"
+_POST_ROUTE_BODIES = {
+    "/v1/chart": (SAMPLE_A, _NULL_IS_NO_SELECTOR),
+    "/v1/dashas": ({**SAMPLE_A, "from_date": "2026-01-01", "to_date": "2030-01-01"},
+                   _NULL_IS_NO_SELECTOR),
+    "/v1/strength": (SAMPLE_A, _NULL_IS_REFUSED),
+    "/v1/yogas": (SAMPLE_A, _NULL_IS_REFUSED),
+    "/v1/special-points": (SAMPLE_A, _NULL_IS_REFUSED),
+    "/v1/profile": (SAMPLE_A, _NULL_IS_REFUSED),
+    "/v1/transits": ({**SAMPLE_A, "at_date": "2026-01-01"}, _NULL_IS_REFUSED),
+    **{path: (body, _NULL_IS_REFUSED)
+       for path, (body, _) in _ELECTIONAL_AND_COMPAT_ROUTES.items()},
+}
+
+
+def test_the_null_table_covers_every_post_route() -> None:
+    """The table the null test walks is checked against the POST routes DERIVED
+    from the application: a route added without an entry reds here, so null's
+    outcome is pinned on every route the application serves, not on the ones
+    someone remembered."""
+    assert set(_POST_ROUTE_BODIES) == set(_request_models_reachable_from_every_post_route())
+    serving = {p for p, (_, outcome) in _POST_ROUTE_BODIES.items()
+               if outcome == _NULL_IS_NO_SELECTOR}
+    assert serving == set(_SERVING_ROUTES)
+
+
+@pytest.mark.parametrize("path", sorted(_POST_ROUTE_BODIES))
+def test_a_null_selector_has_the_documented_outcome_on_every_post_route(path) -> None:
+    """README: '"conventions": null' is "no selector" on /v1/chart and
+    /v1/dashas, and a 422 on every other POST route, because there the key
+    itself is refused."""
+    body, outcome = _POST_ROUTE_BODIES[path]
+    with_null = _post({**body, "conventions": None}, path)
+    if outcome == _NULL_IS_REFUSED:
+        assert with_null.status_code == 422, (path, with_null.status_code, with_null.text[:300])
+        assert _SERVED_BY in with_null.text, with_null.text[:300]
+        return
+    without = _post(body, path)
+    assert with_null.status_code == without.status_code == 200, (path, with_null.text[:300])
+    assert with_null.content == without.content, path
+    # And the answer is the unselected SHAPE: no echo anywhere in it.
+    answer = with_null.json()
+    if isinstance(answer, dict):
+        assert "conventions" not in answer, path
+    else:
+        assert isinstance(answer, list) and answer, path
 
 
 def _request_models_reachable_from_every_post_route() -> dict[str, set]:

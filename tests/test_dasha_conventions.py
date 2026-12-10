@@ -33,6 +33,9 @@ WHAT THIS MODULE PROVES
 4. The numbers are right: the shift of the first mahadasha boundary between
    the geometric and the apparent Moon equals what the two Moon longitudes,
    read from swisseph directly, predict -- and the node model moves nothing.
+   4b. Where the two Moons straddle a nakshatra boundary the FIRST lord
+   differs, each timeline is rebuilt from its own Moon to the microsecond, and
+   the shift between them is not d / (360/27) x Y for a single Y.
 5. The default keeps the pinned library path; no declaration or library global
    moves. (Concurrency, interleaved with chart requests, is proven in
    tests/test_position_conventions.py, which owns the shared pin set.)
@@ -427,6 +430,196 @@ def test_the_stated_known_value_is_the_swiss_measurement(swiss_ephemeris) -> Non
     yogini = _predicted_shift(geometric_moon, apparent_moon, 7).total_seconds()
     assert vimshottari == pytest.approx(4445.1, abs=0.05)
     assert yogini == pytest.approx(3111.6, abs=0.05)
+
+
+# ---------------------------------------------------------------------------
+# 4b. The crossing case: the two Moons in DIFFERENT nakshatras
+# ---------------------------------------------------------------------------
+#
+# The apparent Moon lags the geometric one by 0.66-0.76 arcsec, so for about a
+# second either side of every nakshatra boundary crossing the geometric Moon is
+# already in the next nakshatra while the apparent one is still in the last. The
+# FIRST dasha lord then differs between the two conventions, and the shift
+# between the timelines is no longer d / (360/27) x Y for a single Y: the
+# apparent timeline has an extra, nearly finished first dasha of the previous
+# lord, and the default timeline's first dasha has barely begun.
+#
+# The instants are SEARCHED, not hard-coded, because the boundary second is a
+# property of the ephemeris runtime (Moshier places the Moon 1-2 s away from the
+# Swiss data here). Each anchor is a whole UTC minute; the search walks the next
+# 120 whole seconds and takes the first one at which swisseph itself puts the
+# geometric and the apparent Moon in different nakshatras.
+
+_NAKSHATRA = 360.0 / 27.0
+_CROSSING_ANCHORS = ("1975-03-03T13:22:00", "2003-03-03T06:03:00", "2031-03-04T00:53:00")
+_CROSSING_SEARCH_SECONDS = 120
+
+
+def _crossing_body(instant: datetime.datetime) -> dict:
+    return {
+        "name": "crossing", "birth_date": instant.date().isoformat(),
+        "birth_time": instant.time().isoformat(), "birth_place": "Sample City",
+        "latitude": 10.0, "longitude": 20.0, "timezone_offset_hours": 0.0,
+    }
+
+
+def _find_crossing(anchor: str) -> tuple[dict, float, float]:
+    """(body, geometric Moon, apparent Moon) at the first whole second after
+    *anchor* where the two Moons lie in different nakshatras."""
+    start = datetime.datetime.fromisoformat(anchor)
+    for second in range(_CROSSING_SEARCH_SECONDS):
+        body = _crossing_body(start + datetime.timedelta(seconds=second))
+        geometric, apparent = _moon_pair(body)
+        if int(geometric // _NAKSHATRA) != int(apparent // _NAKSHATRA):
+            return body, geometric, apparent
+    raise AssertionError(f"no nakshatra crossing within {_CROSSING_SEARCH_SECONDS} s of {anchor}")
+
+
+def _reconstructed_timeline(moon: float, body: dict) -> list[dict]:
+    """The /v1/dashas answer for *body* rebuilt from ONE number, the Moon
+    longitude read from swisseph, by the classical rules alone: the nakshatra
+    index n picks the n-mod-9th Vimshottari lord (Ashwini = Ketu) and the
+    ((n + 3) mod 8)th yogini; the fraction of the nakshatra traversed is the
+    fraction of that first dasha already elapsed; each later boundary is the
+    previous one plus that lord's years (365.25-day years); antardashas split a
+    mahadasha in proportion to their own lords' years, starting from its lord."""
+    index = int(moon // _NAKSHATRA)
+    fraction = (moon - index * _NAKSHATRA) / _NAKSHATRA
+    birth = datetime.datetime.fromisoformat(f"{body['birth_date']}T{body['birth_time']}")
+    window_start = datetime.datetime.fromisoformat(body["from_date"])
+    window_end = datetime.datetime.fromisoformat(body["to_date"])
+
+    def years(y: float) -> datetime.timedelta:
+        return datetime.timedelta(days=y * 365.25)
+
+    def in_window(start, end) -> bool:
+        return not (end < window_start or start > window_end)
+
+    periods: list[dict] = []
+    order, vim_years = dashas_mod.VIMSHOTTARI_ORDER, dashas_mod.VIMSHOTTARI_YEARS
+    first = index % 9
+    start = birth - years(fraction * vim_years[order[first]])
+    for i in range(27):
+        lord = order[(first + i) % 9]
+        end = start + years(vim_years[lord])
+        if in_window(start, end):
+            periods.append({"lord": lord, "level": "mahadasha", "system": "vimshottari",
+                            "start": start, "end": end, "years": vim_years[lord]})
+            sub_start = start
+            for j in range(9):
+                sub = order[(order.index(lord) + j) % 9]
+                sub_years = vim_years[sub] * vim_years[lord] / 120.0
+                sub_end = sub_start + years(sub_years)
+                if in_window(sub_start, sub_end):
+                    periods.append({"lord": sub, "level": "antardasha", "system": "vimshottari",
+                                    "start": sub_start, "end": sub_end, "years": sub_years})
+                sub_start = sub_end
+        start = end
+
+    yogini_order, yogini_years = dashas_mod.YOGINI_ORDER, dashas_mod.YOGINI_YEARS
+    first = (index + 3) % 8
+    start = birth - years(fraction * yogini_years[yogini_order[first]])
+    for i in range(8 * 5):
+        yogini = yogini_order[(first + i) % 8]
+        end = start + years(yogini_years[yogini])
+        if in_window(start, end):
+            periods.append({"lord": dashas_mod.YOGINI_PLANET_MAP[yogini], "level": "mahadasha",
+                            "system": "yogini", "start": start, "end": end,
+                            "years": yogini_years[yogini]})
+        start = end
+    periods.sort(key=lambda p: (p["start"], p["level"]))
+    return periods
+
+
+def _assert_served_is_reconstructed(served: list, expected: list, label: str) -> None:
+    assert [(p["system"], p["level"], p["lord"]) for p in served] == [
+        (p["system"], p["level"], p["lord"]) for p in expected], label
+    for got, want in zip(served, expected):
+        assert got["duration_years"] == round(want["years"], 4), (label, got)
+        assert abs(_parse(got["start_date"]) - want["start"]) <= _MICROSECOND, (label, got, want)
+        assert abs(_parse(got["end_date"]) - want["end"]) <= _MICROSECOND, (label, got, want)
+
+
+def _first_two_lords(periods: list, system: str) -> list[str]:
+    return [p["lord"] for p in periods
+            if p["system"] == system and p["level"] == "mahadasha"][:2]
+
+
+@pytest.mark.parametrize("anchor", _CROSSING_ANCHORS)
+def test_a_moon_crossing_a_nakshatra_changes_the_first_dasha_lord(anchor) -> None:
+    body, geometric_moon, apparent_moon = _find_crossing(anchor)
+    geometric_index = int(geometric_moon // _NAKSHATRA)
+    apparent_index = int(apparent_moon // _NAKSHATRA)
+    # The apparent Moon lags: it is still in the nakshatra the geometric one left.
+    assert apparent_index == geometric_index - 1, (geometric_index, apparent_index)
+    assert (geometric_moon - apparent_moon) * 3600 == pytest.approx(0.71, abs=0.06)
+
+    timeline = _dasha_body(body)
+    plain = _post(timeline).json()
+    apparent, echo = _periods_and_echo(_post(_with(timeline, {"position_type": "apparent"})))
+    assert echo["position_type"] == "apparent"
+
+    # Each timeline is exactly what its OWN Moon dictates, to the microsecond.
+    _assert_served_is_reconstructed(plain, _reconstructed_timeline(geometric_moon, timeline),
+                                    f"{anchor} geometric")
+    _assert_served_is_reconstructed(apparent, _reconstructed_timeline(apparent_moon, timeline),
+                                    f"{anchor} apparent")
+
+    # The FIRST lord differs, as the two nakshatras say it must ...
+    order = dashas_mod.VIMSHOTTARI_ORDER
+    geometric_lords = _first_two_lords(plain, "vimshottari")
+    apparent_lords = _first_two_lords(apparent, "vimshottari")
+    assert geometric_lords[0] == order[geometric_index % 9]
+    assert apparent_lords[0] == order[apparent_index % 9]
+    assert apparent_lords[0] != geometric_lords[0]
+    # ... and the apparent timeline's nearly finished first dasha hands over to
+    # the default timeline's first lord.
+    assert apparent_lords[1] == geometric_lords[0]
+    yogini_g = _first_two_lords(plain, "yogini")
+    yogini_a = _first_two_lords(apparent, "yogini")
+    assert yogini_a[0] != yogini_g[0] and yogini_a[1] == yogini_g[0]
+
+    # The shift is NOT d / (360/27) x Y for any single Y. Matched by lord, the
+    # apparent timeline's boundaries come later by the remainder of the
+    # previous lord's dasha plus the elapsed part of the next lord's -- two
+    # different Y's -- which the in-nakshatra rule gets wrong for either.
+    previous, following = apparent_lords[0], geometric_lords[0]
+    years_previous = dashas_mod.VIMSHOTTARI_YEARS[previous]
+    years_following = dashas_mod.VIMSHOTTARI_YEARS[following]
+    assert years_previous != years_following
+    remainder = 1.0 - (apparent_moon % _NAKSHATRA) / _NAKSHATRA
+    elapsed = (geometric_moon % _NAKSHATRA) / _NAKSHATRA
+    shift = datetime.timedelta(days=(remainder * years_previous
+                                     + elapsed * years_following) * 365.25)
+    g_start = _first_boundary(plain, "vimshottari")[1]
+    a_start = next(_parse(p["start_date"]) for p in apparent
+                   if p["system"] == "vimshottari" and p["level"] == "mahadasha"
+                   and p["lord"] == following)
+    assert abs((a_start - g_start) - shift) <= _MICROSECOND, (a_start - g_start, shift)
+    d_fraction = ((geometric_moon - apparent_moon) % 360.0) / _NAKSHATRA
+    for single_y in (years_previous, years_following):
+        naive = datetime.timedelta(days=d_fraction * single_y * 365.25)
+        assert abs((a_start - g_start) - naive) > datetime.timedelta(seconds=60), single_y
+
+
+# Measured on the real Swiss data files at lat 10, lon 20, UTC: the first whole
+# second after each anchor at which the two Moons straddle a nakshatra boundary,
+# and the first Vimshottari lord each convention gives there.
+_SWISS_CROSSINGS = {
+    "1975-03-03T13:22:00": ("13:22:24", "Saturn", "Jupiter"),    # Anuradha | Vishakha
+    "2003-03-03T06:03:00": ("06:03:33", "Jupiter", "Rahu"),      # Purva Bhadrapada | Shatabhisha
+    "2031-03-04T00:53:00": ("00:53:17", "Jupiter", "Rahu"),      # Punarvasu | Ardra
+}
+
+
+@pytest.mark.parametrize("anchor", _CROSSING_ANCHORS)
+def test_the_stated_crossings_are_the_swiss_measurement(swiss_ephemeris, anchor) -> None:
+    body, geometric_moon, apparent_moon = _find_crossing(anchor)
+    instant, geometric_lord, apparent_lord = _SWISS_CROSSINGS[anchor]
+    assert body["birth_time"] == instant
+    order = dashas_mod.VIMSHOTTARI_ORDER
+    assert order[int(geometric_moon // _NAKSHATRA) % 9] == geometric_lord
+    assert order[int(apparent_moon // _NAKSHATRA) % 9] == apparent_lord
 
 
 # ---------------------------------------------------------------------------

@@ -21,8 +21,11 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   the timeline is projected from, and therefore every Vimshottari and Yogini
   boundary (measured on a synthetic 1950 birth: the apparent Moon 0.6761″
   behind the geometric one moves every Vimshottari boundary 4445.1 s later).
-  `node_model` moves no boundary — no dasha here reads a node's position — and
-  is accepted and echoed so the selector means the same on both routes. When
+  Within about 0.7″ after the Moon enters a nakshatra the two Moons lie in
+  different nakshatras, so the first dasha lord itself differs between the
+  conventions (README, "Near a nakshatra boundary the first lord itself
+  changes"). `node_model` moves no boundary — no dasha here reads a node's
+  position — and is accepted and echoed so the selector means the same on both routes. When
   the request carries the object, the response is
   `{"periods": [...], "conventions": {...}}` instead of the bare list. See the
   README, "Dashas: the same selector".
