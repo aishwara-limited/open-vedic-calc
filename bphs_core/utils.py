@@ -288,8 +288,13 @@ apply_lunar_node_model()
 # flags`` enforces it as an invariant below, which is the replacement for what
 # declaring the two inert flags used to buy: they could not become live silently.
 # Measured cost if the invariant were violated: with TRUEPOS cleared the two
-# words separate by up to 0.128869 arcsec across the same 72 pairs (worst Saturn,
-# 2400-12-31), and FLG_NOABERR would be worth 20.8557 arcsec.
+# words separate by exactly what gravitational deflection is worth -- up to
+# 3.1457 arcsec at one-day steps over 1800-01-01..2400-12-31 (Saturn,
+# 2181-07-16), and at least 4.1067 arcsec at a finer instant (Saturn,
+# 2285-01-16 05:13:10 UT) -- and FLG_NOABERR up to 20.9886 arcsec (Venus,
+# 1926-02-08). (An earlier figure here, 0.128869 arcsec over 72 graha-epoch
+# pairs, came from a sample that missed every superior conjunction, where
+# deflection peaks; the one-day scan below supersedes it.)
 #
 # WHAT THE GOVERNING FLAGS ARE WORTH. Measured with the frozen resolve against
 # the real Swiss ephemeris data files, scanning 1800-01-01..2400-12-31 (the data
@@ -297,11 +302,20 @@ apply_lunar_node_model()
 # MIN_EPHEMERIS_DATE/MAX_EPHEMERIS_DATE in app/schemas.py) at one-day steps --
 # 219511 days x 9 grahas:
 #
-#   FLG_TRUEPOS (geometric vs apparent)
+#   FLG_TRUEPOS (geometric vs apparent WITHOUT deflection)
 #       max 0.016817256 deg = 60.5421 arcsec, Mercury at 2353-06-16 00:00 UT.
 #       Per graha: Mercury 60.5421", Venus 44.7711", Mars 38.9693",
 #       Jupiter 30.0595", Saturn 27.2519", Sun 20.8489", Moon 0.7632",
 #       Rahu/Ketu 0.0146".
+#       SCOPE OF THESE FIGURES: they were measured on the word the library
+#       built under pyjhora 4.8.6, 66386, which carries FLG_NOGDEFL -- so
+#       clearing FLG_TRUEPOS from it gives light-time and aberration but NO
+#       gravitational deflection (66370; re-measured, the same figures to four
+#       decimals on the same days). Clearing FLG_TRUEPOS from the CURRENT word,
+#       65810, gives 65794, which applies deflection too; that difference is
+#       the apparent position a chart request can select, and its envelope is
+#       larger at every superior conjunction -- see the per-request
+#       conventions block further down for the re-measured figures.
 #
 #   FLG_NOGDEFL + FLG_NONUT (the 576 that moved between the two resolves)
 #       max 0.000000000 deg = 0.000000 arcsec, every graha, all 219511 days.
@@ -313,8 +327,12 @@ apply_lunar_node_model()
 # flag word moved and NO golden in this repository could have caught it -- the
 # served numbers were bit-identical. The 576 is inert, but inert CONDITIONALLY,
 # masked by another flag inherited from the same undeclared source: clear
-# FLG_TRUEPOS and FLG_NOGDEFL is worth 0.0711 arcsec and FLG_NOABERR 20.8557
-# arcsec (measured at century steps over the same span). Three coupled defaults,
+# FLG_TRUEPOS and FLG_NOGDEFL is worth up to 3.1457 arcsec at one-day steps
+# (Saturn, 2181-07-16; at least 4.1067 arcsec at a finer instant, Saturn
+# 2285-01-16 05:13:10 UT) and FLG_NOABERR up to 20.9886 arcsec (Venus,
+# 1926-02-08). The figures first recorded here, 0.0711 and 20.8557 arcsec,
+# were sampled at century steps, which never landed near a superior
+# conjunction where deflection peaks. Three coupled defaults,
 # one of which decides whether the other two matter, is not a frame anyone chose.
 # That is now an ENFORCED invariant rather than an observation -- see (0b) in
 # ``apply_position_flags``.
@@ -507,8 +525,8 @@ def apply_position_flags() -> None:
                 "FLG_NOGDEFL nobody asked for), which is why this engine stopped "
                 f"requesting it at the pyjhora 4.8.7 bump. With {masking} gone "
                 f"that mask lifts and {omitted} becomes LIVE -- gravitational "
-                "deflection is worth 0.0711 arcsec and the two words separate by "
-                "up to 0.128869 arcsec once FLG_TRUEPOS is cleared. Refusing to "
+                "deflection is worth up to ~3.1 arcsec (one-day steps; more at a finer "
+                "instant near a superior conjunction) once FLG_TRUEPOS is cleared. Refusing to "
                 "serve positions in a frame this engine no longer describes: "
                 f"either re-declare {omitted} explicitly, or keep {masking}."
             )
@@ -522,7 +540,7 @@ def apply_position_flags() -> None:
             "longer tell which position-flag word the library would apply of its "
             "own accord. Refusing to continue rather than inheriting it unseen: "
             "that word decides whether every served longitude is geometric or "
-            "apparent (up to 60.54 arcsec) and sidereal or tropical (~24 deg). "
+            "apparent (up to about 61 arcsec) and sidereal or tropical (~24 deg). "
             "Re-establish the declaration against the new library API in the same "
             "change that moves the dependency pin."
         )
@@ -1373,12 +1391,34 @@ def graha_ecliptic_latitude(jd_utc: float, graha: str) -> float:
 # remove -- so "apparent" here is apparent IN the sidereal frame, not the
 # apparent tropical longitude of a secular almanac.
 #
-# Measured sizes, against the real Swiss data files over 1800-2400 at one-day
-# steps (see POSITION_FLAGS above): apparent minus geometric is up to 60.54
-# arcsec for Mercury, 44.77 Venus, 38.97 Mars, 30.06 Jupiter, 27.25 Saturn,
-# 20.85 Sun and 0.76 Moon, 0.0146 for the true node and exactly 0 for the
-# mean node (an analytical element, with no light-time); the two node models
-# differ by up to 1.981465100 deg (LUNAR_NODE_MODEL above).
+# Measured sizes of |65794 - 65810| -- the word served as "apparent" against
+# the declared word, deflection INCLUDED -- against the real Swiss data files
+# over 1800-01-01..2400-12-31, in arcsec. "Daily" is the maximum at one-day
+# steps (00:00 UT, 219511 days). "Refined" re-scans every conjunction whose
+# daily elongation from the Sun falls under 2 deg at 10-minute and then
+# 10-second steps; the Sun, Moon and node at 10-minute steps around their 40
+# largest days:
+#
+#     graha     daily     on day        refined   at (UT)               elong.
+#     Mercury   60.6770   1829-05-08    60.8114   1829-05-08 00:48:40   0.053
+#     Venus     46.6758   2113-12-10    46.6814   2113-12-10 00:33:30   0.056
+#     Mars      40.0503   2203-05-12    40.1083   2203-05-12 01:02:50   0.057
+#     Jupiter   32.0680   2364-01-02    33.5771   1949-01-01 05:32:00   0.062
+#     Saturn    30.3027   2181-07-16    31.2282   2285-01-16 05:13:10   0.061
+#     Sun       20.8489   1853-12-31    20.8495   1908-01-03 03:00
+#     Moon       0.7632   2275-01-13     0.7632
+#     true node  0.0146   2089-01-12     0.0147
+#     mean node  0 exactly (an analytical element, with no light-time)
+#
+# Every planetary maximum falls at a SUPERIOR CONJUNCTION, with the graha about
+# 0.05-0.06 deg from the Sun's centre -- behind the solar disc, where it cannot
+# be seen at all, but where swisseph's deflection model peaks (it rises as the
+# elongation shrinks and collapses towards the centre of the disc). That is
+# why the figures ABOVE POSITION_FLAGS (60.5421 for Mercury, ...) are smaller:
+# they were measured on a word that suppressed deflection. Deflection itself is
+# worth up to 3.1457 arcsec daily (Saturn, 2181-07-16) and 4.1067 arcsec at the
+# refined Saturn instant. The two node models differ by up to 1.981465100 deg
+# (LUNAR_NODE_MODEL above).
 #
 # HOW A NON-DECLARED CONVENTION IS COMPUTED. The declared pair keeps reaching
 # swisseph through the library path the import-time pins govern

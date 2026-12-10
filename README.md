@@ -190,9 +190,10 @@ see `bphs_core/utils.py` and `tests/test_lunar_node_model.py`.
 
 The **position-flag word** is pinned the same way. Every longitude here is a
 *geometric* position (`FLG_TRUEPOS`): the graha's true place on the ecliptic,
-without the light-time and aberration corrections that give an *apparent*
+without the light-time, aberration and deflection corrections that give an *apparent*
 position. Measured over 1800–2400 at one-day steps against the real Swiss data
-files, the two frames differ by up to **60.54″** (Mercury) — small next to the
+files, the two frames differ by up to **60.68″** (Mercury, at a superior
+conjunction; ~60.81″ at a finer instant) — small next to the
 node model, but enough to move a placement across a pada boundary. If your chart
 sits within a minute of arc of this service's, an apparent-position engine is the
 thing to check. The word is declared as `POSITION_FLAGS` in `bphs_core/utils.py`
@@ -267,14 +268,18 @@ pair for that chart alone, with the optional `conventions` object:
   Ephemeris flag word the positions were requested with.
 - **Validation is closed.** Any other value, any other key inside `conventions`
   (a misspelling is not ignored), or a non-object is a `422`. The selector is
-  served by `/chart` only: sending `conventions` to `/strength`, `/yogas`,
-  `/special-points`, `/profile`, `/dashas`, `/transits` or inside a `/compat`
-  person is a `422`, because those endpoints compute under the declared
-  conventions and would otherwise drop the key silently.
+  served by `/chart` only. Sending `conventions` anywhere else is a `422` — on
+  every other `POST /v1/` route (`/strength`, `/yogas`, `/special-points`,
+  `/profile`, `/dashas`, `/transits`, `/compat`, `/muhurat`,
+  `/muhurat/lagna-shuddhi`, `/muhurat/family-lagna-shuddhi` and both `/async`
+  submit forms), at the top level of the body and on any person inside it (a
+  `/compat` person, a family member) — because those routes compute under the
+  declared conventions and would otherwise drop the key silently.
 - **"Apparent" here is apparent in the sidereal frame.** Swiss Ephemeris applies
   no nutation to a sidereal position — the zodiac is measured from the mean
   equinox of date — so `apparent` and `geometric` differ by exactly light-time,
-  aberration and deflection: up to about 60″ for Mercury, ~20.5″ for the Sun,
+  aberration and deflection: up to about 61″ for Mercury (at a superior
+  conjunction), ~20.5″ for the Sun,
   under 1″ for the Moon, nothing for the mean node. Both stay in the frame the
   ascendant and cusps are served in.
 

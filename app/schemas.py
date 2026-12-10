@@ -384,7 +384,38 @@ LocalBirthTime = Annotated[
 ]
 
 
-class BoundedPersonFields(BaseModel):
+_CONVENTIONS_FIELD = "conventions"
+
+
+class RefusesConventionsSelector(BaseModel):
+    """Refuses a ``conventions`` key on any request model that does not declare it.
+
+    Every request model here ignores unknown keys, so without this an endpoint
+    that does not serve the selector would DROP it and answer under the declared
+    conventions -- a caller asking for the mean node would be handed the true node
+    with nothing to say so. Every request body model inherits it (every
+    person-shaped model through BoundedPersonFields, and the two whose top level
+    is not a person -- FamilyLagnaShuddhiRequest and CompatRequest -- directly),
+    and only a model that DECLARES the field (ChartRequest) gets past it.
+    tests/test_position_conventions.py::test_every_request_model_outside_the_chart_refuses_the_selector
+    derives the set of request models from the application's own routes, so a new
+    route or model that would drop the key reds there.
+    """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_conventions_where_not_served(cls, data):
+        if (isinstance(data, dict) and _CONVENTIONS_FIELD in data
+                and _CONVENTIONS_FIELD not in cls.model_fields):
+            raise ValueError(
+                "'conventions' is accepted only by POST /v1/chart; this request "
+                "is computed under the declared conventions (true node, geometric "
+                "positions) and would otherwise ignore it"
+            )
+        return data
+
+
+class BoundedPersonFields(RefusesConventionsSelector):
     """Shared, bounded name / birth_place / birth_date fields for every
     person-like request model (PersonalDataIn, FamilyMember, ...).
 
@@ -411,7 +442,6 @@ class BoundedPersonFields(BaseModel):
 # convention the engine does not compute or default to one it does not declare.
 NodeModel = Literal["true", "mean"]
 PositionType = Literal["geometric", "apparent"]
-_CONVENTIONS_FIELD = "conventions"
 
 
 class PositionConventionsIn(BaseModel):
@@ -457,22 +487,6 @@ class PersonalDataIn(BoundedPersonFields):
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
     timezone_offset_hours: float = Field(ge=-12, le=14, allow_inf_nan=False)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _refuse_conventions_where_not_served(cls, data):
-        # Every endpoint taking this shape would otherwise DROP an unknown key and
-        # answer under the declared conventions -- a caller asking for the mean
-        # node would be handed the true node with nothing to say so. Only a model
-        # that declares the field (ChartRequest) accepts it.
-        if (isinstance(data, dict) and _CONVENTIONS_FIELD in data
-                and _CONVENTIONS_FIELD not in cls.model_fields):
-            raise ValueError(
-                "'conventions' is accepted only by POST /v1/chart; this endpoint "
-                "computes under the declared conventions (true node, geometric "
-                "positions) and would otherwise ignore it"
-            )
-        return data
 
 
 class ChartRequest(PersonalDataIn):
@@ -973,7 +987,7 @@ class FamilyMember(BoundedPersonFields):
     timezone_offset_hours: float = Field(ge=-12, le=14, allow_inf_nan=False)
 
 
-class FamilyLagnaShuddhiRequest(EventPlaceFields):
+class FamilyLagnaShuddhiRequest(RefusesConventionsSelector, EventPlaceFields):
     members: list[FamilyMember]
     start_date: BoundedScanStartDate
     end_date: BoundedScanEndDate
@@ -1039,7 +1053,7 @@ _COMPAT_ORDER = (
 )
 
 
-class CompatRequest(BaseModel):
+class CompatRequest(RefusesConventionsSelector):
     person_a: PersonalDataIn = Field(
         description="The GROOM (boy). " + _COMPAT_ORDER)
     person_b: PersonalDataIn = Field(

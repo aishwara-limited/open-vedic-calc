@@ -218,6 +218,18 @@ def _goldens() -> dict:
     return json.loads(_GOLDENS.read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize("ci_value", ["true", ""], ids=["CI=true", "CI=empty"])
+def test_the_recorder_refuses_whenever_ci_is_set(monkeypatch, ci_value) -> None:
+    """PRESENCE, not truthiness: an empty CI is still CI. The refusal must come
+    before anything is written, so the committed file is byte-identical after."""
+    before = _GOLDENS.read_bytes()
+    monkeypatch.setenv(_UPDATE_ENV, "1")
+    monkeypatch.setenv("CI", ci_value)
+    with pytest.raises(RuntimeError, match="refused whenever CI is set"):
+        _goldens()
+    assert _GOLDENS.read_bytes() == before
+
+
 def test_the_goldens_cover_both_runtimes_and_every_chart() -> None:
     goldens = _goldens()
     assert goldens["recorded_from_commit"], "the goldens must name the commit they pin"
@@ -345,6 +357,124 @@ def test_the_selector_is_refused_inside_a_compat_person() -> None:
     person_b = {**SAMPLE_B, "conventions": {"position_type": "apparent"}}
     r = _post({"person_a": SAMPLE_A, "person_b": person_b}, "/v1/compat")
     assert r.status_code == 422, r.text[:300]
+
+
+# The electional routes read a natal chart too (the muhurat scorer and both
+# lagna-shuddhi scans build one from the person fields), and none of them serves
+# a convention, so each refuses the key -- at the top level, and for the family
+# scan on every member as well. Bodies are the smallest the routes accept.
+_MUHURAT_REQ = {**SAMPLE_A, "start_date": "2026-05-26", "end_date": "2026-05-26"}
+_SOLO_REQ = {**SAMPLE_A, "start_date": "2026-05-26", "end_date": "2026-05-26",
+             "activity_category": "generic", "step_seconds": 3600}
+_FAMILY_REQ = {"members": [SAMPLE_A, SAMPLE_B], "start_date": "2026-05-26",
+               "end_date": "2026-05-26", "activity_category": "generic",
+               "step_seconds": 3600}
+_COMPAT_REQ = {"person_a": SAMPLE_A, "person_b": SAMPLE_B}
+_ELECTIONAL_AND_COMPAT_ROUTES = {
+    "/v1/muhurat": (_MUHURAT_REQ, 200),
+    "/v1/muhurat/lagna-shuddhi": (_SOLO_REQ, 200),
+    "/v1/muhurat/lagna-shuddhi/async": (_SOLO_REQ, 202),
+    "/v1/muhurat/family-lagna-shuddhi": (_FAMILY_REQ, 200),
+    "/v1/muhurat/family-lagna-shuddhi/async": (_FAMILY_REQ, 202),
+    "/v1/compat": (_COMPAT_REQ, 200),
+}
+_SELECTOR_VALUES = ({"node_model": "mean", "position_type": "apparent"}, {}, "garbage", 42)
+
+
+def _with_member_selector(body: dict, value) -> dict:
+    members = [dict(m) for m in body["members"]]
+    members[1]["conventions"] = value
+    return {**body, "members": members}
+
+
+@pytest.mark.parametrize("path", sorted(_ELECTIONAL_AND_COMPAT_ROUTES))
+@pytest.mark.parametrize("value", _SELECTOR_VALUES, ids=["selector", "empty", "garbage", "int"])
+def test_the_selector_is_refused_at_the_top_of_every_other_route(path, value) -> None:
+    body, _ = _ELECTIONAL_AND_COMPAT_ROUTES[path]
+    r = _post({**body, "conventions": value}, path)
+    assert r.status_code == 422, (path, value, r.status_code, r.text[:300])
+    assert "/v1/chart" in r.text, r.text[:300]
+
+
+@pytest.mark.parametrize("path", ["/v1/muhurat/family-lagna-shuddhi",
+                                  "/v1/muhurat/family-lagna-shuddhi/async"])
+@pytest.mark.parametrize("value", _SELECTOR_VALUES, ids=["selector", "empty", "garbage", "int"])
+def test_the_selector_is_refused_on_a_family_member(path, value) -> None:
+    r = _post(_with_member_selector(_FAMILY_REQ, value), path)
+    assert r.status_code == 422, (path, value, r.status_code, r.text[:300])
+    assert "/v1/chart" in r.text, r.text[:300]
+
+
+@pytest.mark.parametrize("path", sorted(_ELECTIONAL_AND_COMPAT_ROUTES))
+def test_the_refusal_bodies_are_otherwise_accepted(path) -> None:
+    """Positive control: without the key each body above is served, so every
+    422 above is the selector's and not some other defect in the body."""
+    body, status = _ELECTIONAL_AND_COMPAT_ROUTES[path]
+    r = _post(body, path)
+    assert r.status_code == status, (path, r.status_code, r.text[:300])
+
+
+def _request_models_reachable_from_every_post_route() -> dict[str, set]:
+    """Every request model a POST route validates, and every model nested in one,
+    DERIVED from the application's own routes rather than listed by hand."""
+    import typing
+
+    from fastapi.routing import APIRoute
+    from pydantic import BaseModel
+
+    def nested(model, seen):
+        if model in seen:
+            return
+        seen.add(model)
+        for field in model.model_fields.values():
+            stack = [field.annotation]
+            while stack:
+                tp = stack.pop()
+                if isinstance(tp, type) and issubclass(tp, BaseModel):
+                    nested(tp, seen)
+                stack.extend(typing.get_args(tp))
+
+    by_route: dict[str, set] = {}
+    for route in app.routes:
+        if not isinstance(route, APIRoute) or "POST" not in route.methods:
+            continue
+        roots = [p.field_info.annotation if hasattr(p, "field_info") else p.type_
+                 for p in route.dependant.body_params]
+        models: set = set()
+        for root in roots:
+            for tp in [root, *typing.get_args(root)]:
+                if isinstance(tp, type) and issubclass(tp, BaseModel):
+                    nested(tp, models)
+        by_route[route.path] = models
+    return by_route
+
+
+def test_every_request_model_outside_the_chart_refuses_the_selector() -> None:
+    """The audit, as a test: walk every POST route's body model and every model
+    nested in it. Each must either DECLARE ``conventions`` (only ChartRequest and
+    the selector's own model) or refuse the key before anything else is
+    validated. A new route or request model that would drop the key silently
+    reds here the day it lands."""
+    by_route = _request_models_reachable_from_every_post_route()
+    assert len(by_route) >= 13, sorted(by_route)
+    models = set().union(*by_route.values())
+    names = {m.__name__ for m in models}
+    assert {"ChartRequest", "PersonalDataIn", "DashaRequest", "TransitRequest",
+            "MuhurtRequest", "LagnaShuddhiRequest", "FamilyLagnaShuddhiRequest",
+            "FamilyMember", "CompatRequest", "PositionConventionsIn"} <= names, names
+    refusing = set()
+    for model in models:
+        if model is schemas.ChartRequest:
+            assert "conventions" in model.model_fields
+            continue
+        with pytest.raises(Exception) as caught:
+            model.model_validate({"conventions": {"node_model": "mean"}})
+        if model is schemas.PositionConventionsIn:
+            assert "extra" in str(caught.value).lower(), caught.value
+            continue
+        assert "accepted only by POST /v1/chart" in str(caught.value), (model.__name__, caught.value)
+        refusing.add(model.__name__)
+    assert refusing == names - {"ChartRequest", "PositionConventionsIn"}
 
 
 def test_the_wire_enums_are_the_engines_enums() -> None:
@@ -489,29 +619,88 @@ def test_the_apparent_sun_lags_the_geometric_sun_by_the_aberration_constant(date
     assert 20.1 < -shift < 20.9
 
 
-@pytest.mark.parametrize("body", [SAMPLE_A, SAMPLE_B, SAMPLE_C, _SOUTH_WEST, PADA_FLIP],
-                         ids=lambda b: b["name"])
+# |65794 - 65810| in arcsec -- the word served as "apparent" against the
+# declared word, gravitational deflection INCLUDED -- over 1800-01-01..2400-12-31
+# on the real Swiss data files. The planets' figures are the refined maxima: a
+# one-day scan, then every conjunction whose daily elongation falls under 2 deg
+# re-scanned at 10-minute and then 10-second steps (one-day maxima: Mercury
+# 60.6770, Venus 46.6758, Mars 40.0503, Jupiter 32.0680, Saturn 30.3027). The
+# Sun, Moon and true node: 10-minute steps around their 40 largest days. A
+# sampled maximum is a lower bound on the supremum; the 10-second refinement
+# around the peak of each conjunction is what makes it a tight one.
+_APPARENT_ENVELOPE = {
+    "Mercury": 60.8114, "Venus": 46.6814, "Mars": 40.1083, "Jupiter": 33.5771,
+    "Saturn": 31.2282, "Sun": 20.8495, "Moon": 0.7632,
+}
+# The same scan with FLG_NOGDEFL added to the apparent word, i.e. WITHOUT
+# deflection -- the envelope this module first cited, by mistake, for the word
+# it serves. Every figure equals the old one-day-step figure to four decimals.
+_DEFLECTION_FREE_ENVELOPE = {
+    "Mercury": 60.5421, "Venus": 44.7711, "Mars": 38.9693, "Jupiter": 30.0595,
+    "Saturn": 27.2519,
+}
+# Swiss-vs-Moshier at the peak instants below is at most 0.0007 arcsec.
+_RUNTIME_MARGIN = 0.01
+
+# Each planet at the refined peak above: a superior conjunction with the graha
+# 0.053-0.062 deg from the Sun's centre (behind the disc), where swisseph's
+# deflection model peaks. UTC, so the local JD is the UT JD.
+_SUPERIOR_CONJUNCTIONS = {
+    "Mercury": ("1829-05-08", "00:48:40"), "Venus": ("2113-12-10", "00:33:30"),
+    "Mars": ("2203-05-12", "01:02:50"), "Jupiter": ("1949-01-01", "05:32:00"),
+    "Saturn": ("2285-01-16", "05:13:10"),
+}
+_CONJUNCTION_CHARTS = [
+    {"name": f"conjunction_{graha.lower()}", "birth_date": day, "birth_time": at,
+     "birth_place": "Sample City", "latitude": 0.0, "longitude": 0.0,
+     "timezone_offset_hours": 0.0}
+    for graha, (day, at) in _SUPERIOR_CONJUNCTIONS.items()
+]
+
+
+@pytest.mark.parametrize(
+    "body", [SAMPLE_A, SAMPLE_B, SAMPLE_C, _SOUTH_WEST, PADA_FLIP, *_CONJUNCTION_CHARTS],
+    ids=lambda b: b["name"])
 def test_apparent_minus_geometric_is_of_the_documented_order(body) -> None:
-    """Per graha, the shift stays inside this repository's measured envelope over
-    1800-2400 (Mercury 60.54, Venus 44.77, Mars 38.97, Jupiter 30.06, Saturn
-    27.25, Sun 20.85, Moon 0.76 arcsec): tens of arcseconds for the Sun and the
-    star grahas, under an arcsecond for the Moon, and none at all for the mean
-    node, which has no light-time."""
-    envelope = {"Sun": 20.85, "Moon": 0.77, "Mars": 38.97, "Mercury": 60.55,
-                "Jupiter": 30.06, "Venus": 44.78, "Saturn": 27.26}
+    """Per graha, the shift stays inside the envelope measured for the word
+    actually served (``_APPARENT_ENVELOPE``): tens of arcseconds for the Sun and
+    the star grahas, under an arcsecond for the Moon, and none at all for the
+    mean node, which has no light-time. The superior-conjunction charts sit at
+    each planet's measured peak, so the bound is exercised where it binds."""
     for node_model in utils.NODE_MODELS:
         geo = Chart(_person(body), utils.PositionConventions(node_model=node_model)
                     ).snapshot().rasi_chart
         app = Chart(_person(body), utils.PositionConventions(
             node_model=node_model, position_type="apparent")).snapshot().rasi_chart
-        for graha, bound in envelope.items():
+        for graha, bound in _APPARENT_ENVELOPE.items():
             shift = abs(_arcsec(app[graha].longitude_abs, geo[graha].longitude_abs))
-            assert 0.0 < shift <= bound, (graha, shift)
+            assert 0.0 < shift <= bound + _RUNTIME_MARGIN, (graha, shift)
         assert abs(_arcsec(app["Sun"].longitude_abs, geo["Sun"].longitude_abs)) > 20.0
         node_shift = abs(_arcsec(app["Rahu"].longitude_abs, geo["Rahu"].longitude_abs))
         assert node_shift < 0.02, node_shift
         if node_model == "mean":
             assert node_shift == 0.0
+
+
+@pytest.mark.parametrize("graha", sorted(_SUPERIOR_CONJUNCTIONS))
+def test_the_served_apparent_word_deflects_light_at_a_superior_conjunction(graha) -> None:
+    """At each planet's peak the served shift reaches its envelope (within
+    0.01 arcsec), EXCEEDS the deflection-free envelope -- so a bound built on that
+    one would red here on a correct chart -- and owes more than an arcsecond of
+    it to deflection alone, measured against the same word with FLG_NOGDEFL."""
+    body = next(c for c in _CONJUNCTION_CHARTS if c["name"] == f"conjunction_{graha.lower()}")
+    geo = Chart(_person(body)).snapshot().rasi_chart[graha].longitude_abs
+    app = Chart(_person(body), utils.PositionConventions(position_type="apparent")
+                ).snapshot().rasi_chart[graha].longitude_abs
+    shift = abs(_arcsec(app, geo))
+    assert shift > _DEFLECTION_FREE_ENVELOPE[graha], (shift, _DEFLECTION_FREE_ENVELOPE[graha])
+    assert abs(shift - _APPARENT_ENVELOPE[graha]) < _RUNTIME_MARGIN, shift
+    undeflected, _ = _direct(_jd_utc(body), _GRAHA_BODIES[graha],
+                             utils.PositionConventions(position_type="apparent").flags
+                             | swe.FLG_NOGDEFL)
+    assert abs(_arcsec(app, undeflected)) > 1.0
+    sun, _ = _direct(_jd_utc(body), swe.SUN, 65810)
+    assert abs(_arcsec(geo, sun)) / 3600.0 < 0.07   # behind the solar disc
 
 
 # ---------------------------------------------------------------------------
@@ -721,3 +910,34 @@ def test_an_alternative_request_moves_no_declaration_or_library_global() -> None
 
 def test_the_per_call_entry_point_holds_the_ephemeris_lock() -> None:
     assert getattr(utils.natal_positions, "_holds_ephemeris_lock", False)
+
+
+# Instants with classical grahas retrograde and direct, all far from a station
+# (the slowest graha here moves at least 0.02 deg/day), so the sign of the speed
+# is the same under both position types and both ephemeris runtimes.
+_RETROGRADE_CHARTS = [
+    {**SAMPLE_A, "name": f"retro_{d}", "birth_date": d}
+    for d in ("1963-01-15", "1976-01-15", "1978-01-15", "1990-01-15", "2014-01-15")
+]
+
+
+@pytest.mark.parametrize("selector", _ALTERNATIVES, ids=lambda s: "-".join(s.values()))
+def test_retrogression_under_an_alternative_is_the_sign_of_that_conventions_speed(selector) -> None:
+    """Directly, not only through the declared-conventions bit-for-bit check: each
+    classical graha's served flag is the sign of the speed swisseph returns for
+    the SELECTED flag word; the nodes stay retrograde by declaration."""
+    conventions = utils.PositionConventions(**selector)
+    seen = {True: 0, False: 0}
+    for body in _RETROGRADE_CHARTS:
+        rasi = Chart(_person(body), conventions).snapshot().rasi_chart
+        jd_utc = _jd_utc(body)
+        for graha in ("Mars", "Mercury", "Jupiter", "Venus", "Saturn"):
+            with utils.EPHEMERIS_LOCK:
+                utils._ensure_thread_ephemeris_state()
+                values, _ = swe.calc_ut(jd_utc, _GRAHA_BODIES[graha], conventions.flags)
+            assert abs(values[3]) > 0.02, (body["name"], graha, values[3])
+            expected = values[3] < 0
+            assert rasi[graha].is_retrograde is expected, (body["name"], graha)
+            seen[expected] += 1
+        assert rasi["Rahu"].is_retrograde and rasi["Ketu"].is_retrograde
+    assert seen[True] >= 3 and seen[False] >= 3, seen
