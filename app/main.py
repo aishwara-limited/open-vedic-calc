@@ -42,6 +42,7 @@ from .schemas import (
     DashaOverlap,
     DashaPeriodOut,
     DashaRequest,
+    DashaTimelineWithConventions,
     FamilyLagnaShuddhiJobStatus,
     FamilyLagnaShuddhiRequest,
     FamilyLagnaShuddhiResponse,
@@ -535,7 +536,11 @@ def strength_endpoint(p: PersonalDataIn):
     )
 
 
-@app.post("/v1/dashas", response_model=list[DashaPeriodOut], dependencies=AUTH)
+@app.post(
+    "/v1/dashas",
+    response_model=list[DashaPeriodOut] | DashaTimelineWithConventions,
+    dependencies=AUTH,
+)
 def dashas_endpoint(req: DashaRequest):
     start = datetime.strptime(req.from_date, "%Y-%m-%d")
     end = datetime.strptime(req.to_date, "%Y-%m-%d")
@@ -551,16 +556,27 @@ def dashas_endpoint(req: DashaRequest):
     birth_dt = datetime.combine(req.birth_date, datetime.min.time())
     if (end - birth_dt).days > MAX_DASHA_DAYS:
         raise HTTPException(status_code=422, detail=f"Date range exceeds {MAX_DASHA_DAYS} days")
-    _, s = _get_chart(req)
-    periods = dashas_mod.get_dasha_timeline(s, start, end, req.systems)
-    return [
+    # Every period is projected off the natal Moon of THIS chart, so the
+    # selector reaches the timeline through the one longitude it reads: the
+    # chart is computed under the requested conventions (the declared ones,
+    # through the unchanged library path, when none is sent).
+    _, s = _get_chart(req, _conventions_from_request(req.conventions))
+    periods = [
         DashaPeriodOut(
             lord=d.lord, level=d.level, system=d.system,
             start_date=d.start_date, end_date=d.end_date,
             duration_years=d.duration_years,
         )
-        for d in periods
+        for d in dashas_mod.get_dasha_timeline(s, start, end, req.systems)
     ]
+    if req.conventions is None:
+        # The bare list, exactly as served before the selector existed.
+        return periods
+    # Echoed from the snapshot the periods were projected off, never copied
+    # from the request.
+    return DashaTimelineWithConventions(
+        periods=periods, conventions=_conventions_to_schema(s.conventions)
+    )
 
 
 @app.post("/v1/yogas", response_model=list[YogaOut], dependencies=AUTH)

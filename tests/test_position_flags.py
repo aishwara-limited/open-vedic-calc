@@ -81,8 +81,8 @@ a request of FLG_SWIEPH|FLG_SIDEREAL returns 65602, which carries FLG_NONUT that
 nobody asked for). So the 576 is inert — but inert *conditionally*, masked by a
 different flag that is inherited from the same undeclared source. Clear
 FLG_TRUEPOS and the mask lifts: measured at one-day steps across the same span,
-FLG_NOGDEFL is then worth up to 3.1457 arcsec (Saturn, 2181-07-16; 4.1067 arcsec
-at a finer instant near a superior conjunction) and FLG_NOABERR up to 20.9886
+FLG_NOGDEFL is then worth up to 3.3388 arcsec (Jupiter, 1866-01-01; at least
+4.1067 arcsec at a finer instant near a superior conjunction) and FLG_NOABERR up to 20.9886
 arcsec (Venus, 1926-02-08). The figures first recorded here (0.0711 and 20.8557
 arcsec) came from century steps, which never sampled a superior conjunction,
 where deflection peaks. Three inherited defaults, coupled, with one of them deciding whether the
