@@ -316,6 +316,26 @@ the first dasha already elapsed. So:
   (1 h 14 min) **later**, and every Yogini boundary (Siddha, 7 years) **+3111.6 s**
   later. The shift is that large only because a nakshatra is 48000″ and a
   dasha is years long; it can still move a boundary across a calendar date.
+- **Near a nakshatra boundary the first lord itself changes.** The rule above
+  holds while both Moons are in the same nakshatra. The apparent Moon lags the
+  geometric one by **0.66–0.76″** (measured over the served span at one-day
+  steps), so a birth within about **0.7″** — roughly a second of time — after
+  the Moon enters a nakshatra puts the geometric Moon in the new nakshatra and
+  the apparent Moon still in the old one. The **first** dasha lord then differs
+  between the two conventions: the default timeline opens with the new
+  nakshatra's lord, barely begun, while the `apparent` timeline opens with the
+  previous lord, all but finished, and hands over to the default timeline's
+  first lord as its second mahadasha (the first Yogini dasha changes the same
+  way). Each timeline still follows its own
+  Moon exactly — every later boundary is that Moon's arithmetic — but the
+  shift between the two is no longer `d / (360/27) × Y` for a single `Y`: it
+  is the unfinished remainder of the previous lord's years plus the elapsed
+  part of the next lord's, two different `Y`s. Measured on the real Swiss data
+  at a synthetic place (latitude 10, longitude 20, UTC):
+  1975-03-03 13:22:24 UTC — geometric Moon in Anuradha (Saturn), apparent in
+  Vishakha (Jupiter); 2003-03-03 06:03:33 UTC — Purva Bhadrapada (Jupiter)
+  against Shatabhisha (Rahu); 2031-03-04 00:53:17 UTC — Punarvasu (Jupiter)
+  against Ardra (Rahu).
 - **`node_model` moves nothing on this route, and is accepted anyway.** No
   dasha served here reads a node's *position* — Rahu and Ketu appear only as
   dasha lords — and the node model does not move the Moon, so the mean-node and
