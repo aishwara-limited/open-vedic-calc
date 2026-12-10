@@ -54,12 +54,20 @@ scanning 1800-01-01..2400-12-31 (the data files' full label span — WIDER than
 the served birth-date bound; see MIN_EPHEMERIS_DATE / MAX_EPHEMERIS_DATE in
 app/schemas.py) one day at a time — 219511 days x 9 grahas:
 
-  FLG_TRUEPOS (geometric vs apparent position)
+  FLG_TRUEPOS (geometric vs apparent position WITHOUT deflection)
       max |declared - apparent| = 0.016817256 deg = 60.5421 arcsec
       (Mercury, JD 2580641.5 = 2353-06-16 00:00 UT)
       per graha: Mercury 60.5421", Venus 44.7711", Mars 38.9693",
       Jupiter 30.0595", Saturn 27.2519", Sun 20.8489", Moon 0.7632",
       Rahu/Ketu 0.0146"
+      Scope: measured on the pyjhora 4.8.6 word 66386, which carries
+      FLG_NOGDEFL, so its "apparent" (66370) has no gravitational deflection.
+      Clearing FLG_TRUEPOS from the CURRENT word 65810 gives 65794, which does
+      deflect; that envelope is larger at every superior conjunction (one-day
+      steps: Mercury 60.6770", Venus 46.6758", Mars 40.0503", Jupiter
+      32.0680", Saturn 30.3027"; refined figures in the per-request
+      conventions block of bphs_core/utils.py and in
+      tests/test_position_conventions.py)
 
   FLG_NOGDEFL + FLG_NONUT (the 576 that moved between the two resolves)
       max |with - without| = 0.000000000 deg = 0.000000 arcsec, every graha,
@@ -72,9 +80,12 @@ sidereal request it applies FLG_NONUT of its own accord (visible in the retflag:
 a request of FLG_SWIEPH|FLG_SIDEREAL returns 65602, which carries FLG_NONUT that
 nobody asked for). So the 576 is inert — but inert *conditionally*, masked by a
 different flag that is inherited from the same undeclared source. Clear
-FLG_TRUEPOS and the mask lifts: measured at century steps across the same span,
-FLG_NOGDEFL is then worth 0.0711 arcsec and FLG_NOABERR would be worth 20.8557
-arcsec. Three inherited defaults, coupled, with one of them deciding whether the
+FLG_TRUEPOS and the mask lifts: measured at one-day steps across the same span,
+FLG_NOGDEFL is then worth up to 3.1457 arcsec (Saturn, 2181-07-16; 4.1067 arcsec
+at a finer instant near a superior conjunction) and FLG_NOABERR up to 20.9886
+arcsec (Venus, 1926-02-08). The figures first recorded here (0.0711 and 20.8557
+arcsec) came from century steps, which never sampled a superior conjunction,
+where deflection peaks. Three inherited defaults, coupled, with one of them deciding whether the
 other two matter, is not a frame anyone chose.
 
 THE LEVERS
@@ -136,8 +147,8 @@ The positive signal, never the absence of an error:
   * the serving global carries the declaration, and importing the package is
     what puts it there;
   * a REAL served graha and a REAL served Chart equal a direct computation under
-    the declared word to float noise, and are 60.54 arcsec away from the same
-    computation under an apparent-position word — so these cannot pass if the
+    the declared word to float noise, and are 60.57 arcsec away from the same
+    computation under the apparent-position word 65794 — so these cannot pass if the
     served frame were quietly something else;
   * the applier fails CLOSED on every lever: inherited default moved, builder
     gone, pin refused, tropical bypass live, declaration inconsistent with its
@@ -146,8 +157,10 @@ The positive signal, never the absence of an error:
 Everything here holds under BOTH ephemeris runtimes. Measured at the epoch used
 below: the served value matches the direct declared-word computation to
 0.000000 arcsec on Swiss data and on the Moshier fallback alike, and the
-declared-vs-apparent separation for Mercury is 60.5421 arcsec on Swiss data and
-60.5422 arcsec on Moshier.
+declared-vs-apparent separation for Mercury, against the apparent word the test
+uses (65794, deflection included), is 60.5687 arcsec on Swiss data and 60.5688
+arcsec on Moshier (60.5421 / 60.5422 against the deflection-free 66370 the
+envelope above was measured on).
 """
 from __future__ import annotations
 
@@ -181,11 +194,14 @@ _MEASURED_FROZEN_WORD = 65810
 # defaults) is the same silent frame change as the upgrade was.
 _MEASURED_PREVIOUS_RELEASE_WORD = 66386
 
-# Epoch of maximum geometric-vs-apparent separation in the SCANNED span, from
-# the scan quoted in the module docstring. (2353-06-16 also falls inside the
-# narrower served birth-date bound, so it stays the worst case in practice.) Synthetic and deliberately chosen: at
+# Epoch of maximum DEFLECTION-FREE geometric-vs-apparent separation in the
+# SCANNED span, from the scan quoted in the module docstring. (It is not the
+# maximum for the deflecting word 65794, which peaks at superior conjunctions --
+# 1829-05-08 for Mercury; it only has to separate the two frames widely, which
+# it does.) Synthetic and deliberately chosen: at
 # an arbitrary instant Jupiter's separation is 1.34 arcsec, small enough that a
-# sloppy tolerance could not tell the two frames apart. Mercury here is 60.54.
+# sloppy tolerance could not tell the two frames apart. Mercury here is 60.57
+# against the apparent word the tests below use (65794).
 _MAX_TRUEPOS_SEPARATION_UT = (2353, 6, 16, 0, 0)
 _SEPARATION_GRAHA = "Mercury"
 
@@ -194,7 +210,7 @@ _SEPARATION_GRAHA = "Mercury"
 # on both runtimes. 1e-9 deg (3.6 microarcsec) allows for float noise only.
 _SAME_FRAME_TOLERANCE_DEG = 1e-9
 
-# Measured separation at the epoch above is 0.016817 deg (60.54 arcsec) on both
+# Measured separation at the epoch above is 0.016824 deg (60.57 arcsec) on both
 # runtimes. A 0.002 deg (7.2 arcsec) floor keeps a 8x margin below it while
 # staying 2,000,000x above the match tolerance, so the two assertions can never
 # both be satisfied by the same pair of numbers.
@@ -230,7 +246,7 @@ def test_the_position_flag_word_is_declared_in_this_repo() -> None:
     """The engine states its reference frame as a literal.
 
     This assertion is the tripwire. Changing the frame is an astronomical
-    decision that moves every served longitude by up to 60.54 arcsec; it must be
+    decision that moves every served longitude by up to about 61 arcsec; it must be
     impossible to make it by editing one expression, and must instead require
     re-recording this literal and the Swiss goldens in the same reviewed change.
     """
@@ -270,13 +286,13 @@ def test_each_governing_flag_is_declared_present_or_absent_by_name() -> None:
     """Name the three flags that govern the frame, and the ones deliberately not taken.
 
     Asserting the absent ones matters as much as the present ones: FLG_NOABERR
-    is worth 20.86 arcsec the moment FLG_TRUEPOS is cleared, and FLG_TOPOCTR
+    is worth up to 20.99 arcsec the moment FLG_TRUEPOS is cleared, and FLG_TOPOCTR
     would make every position depend on an observer altitude this service never
     receives.
     """
     assert utils.POSITION_FLAGS & swe.FLG_TRUEPOS, (
         "FLG_TRUEPOS is not declared: the engine would serve APPARENT positions, "
-        "up to 60.54 arcsec from the geometric positions it serves today"
+        "up to about 61 arcsec from the geometric positions it serves today"
     )
     assert utils.POSITION_FLAGS & swe.FLG_SIDEREAL, (
         "FLG_SIDEREAL is not declared: the engine would serve TROPICAL "
