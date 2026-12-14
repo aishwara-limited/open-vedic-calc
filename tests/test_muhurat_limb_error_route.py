@@ -75,7 +75,15 @@ def test_muhurat_sync_route_surfaces_limb_error_as_structured_json(monkeypatch, 
 
 @pytest.mark.parametrize(
     "lat,target_date",
-    [(66.8, "2026-01-15"), (-66.8, "2026-07-15")],
+    [
+        (66.8, "2026-01-15"),
+        (-66.8, "2026-07-15"),
+        # Intra-day lunar nutation crossings where local noon is equatorward
+        # of 90 - true_obliquity, yet the polar circle crosses |lat| during the
+        # civil/Vedic day (morning crossing in North; mid-day peak in South).
+        (66.561590, "2026-03-20"),
+        (-66.5616605, "2026-03-25"),
+    ],
 )
 def test_muhurat_sync_route_surfaces_polar_circle_panchaka_edge(lat, target_date):
     """Unpatched end-to-end: a polar-circle day that has a sunrise and sunset

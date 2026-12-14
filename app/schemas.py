@@ -822,11 +822,15 @@ class EventPlaceFields(BaseModel):
     but daily muhurat and lagna-shuddhi computations require both a real
     sunrise/sunset day frame and a complete twelve-sign rising table, which
     exists only strictly equatorward of the polar circles
-    (``|latitude| < 90 - true obliquity``, ~66.56 deg in 2026). Dates at or
-    beyond the polar circles fail closed with HTTP 422 ``muhurat_limb_error``
-    (``limb="sunrise"``/``"sunset"`` on polar day/night dates, or
-    ``limb="panchaka"`` naming the polar-circle rising-sign edge on dates with
-    a real sunrise/sunset).
+    (``|latitude| < 90 - true obliquity`` across the civil/Vedic day, ~66.56 deg
+    in 2026). That bound is a necessary condition rather than a sufficiency
+    guarantee: dates reaching the polar circle fail closed with HTTP 422
+    ``muhurat_limb_error`` (``limb="sunrise"``/``"sunset"`` on polar day/night
+    dates, or ``limb="panchaka"`` naming the polar-circle rising-sign edge on
+    dates with a real sunrise/sunset), and a narrow sub-circle band just
+    equatorward of the polar circle can also fail closed with HTTP 422
+    ``muhurat_limb_error`` (``limb="panchaka"``) in the upstream rising-sign
+    boundary solver.
     """
     event_latitude: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
     event_longitude: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)

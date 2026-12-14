@@ -158,8 +158,25 @@ def _event_hours(raw: object) -> float:
     return hours
 
 
-def _require_rising_sign_table(jd_utc: float, place: drik.Place) -> None:
-    """Verify the twelve rising signs are defined at *place* on *jd_utc*.
+# Fractions across the combined civil and Vedic day span
+# [min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0, jd_next_rise_utc)]
+# at which _require_rising_sign_table probes utils.sidereal_houses(..., b"P").
+# Lunar nutation in obliquity (13.66-day fortnightly term, ~0.098") shifts
+# 90 - true_obliquity across a latitude within a single day: probing only
+# local noon misses morning crossings, evening crossings, and mid-day circle
+# peaks; probing endpoints alone misses mid-day obliquity peaks (circle
+# troughs). Five evenly spaced points bound the continuous-minimum residual
+# below 1.1e-7 deg (~0.0004") across the year at five cheap house calls.
+_RISING_SIGN_PROBE_FRACTIONS: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+def _require_rising_sign_table(
+    midnight_utc: float,
+    jd_rise_utc: float,
+    jd_next_rise_utc: float,
+    place: drik.Place,
+) -> None:
+    """Verify the twelve rising signs are defined across the day at *place*.
 
     Classical rising-sign times (Surya Siddhanta III.42-45, ascensional
     difference ``sin(cara) = tan(delta) * tan(phi)``) exist across the whole
@@ -172,20 +189,29 @@ def _require_rising_sign_table(jd_utc: float, place: drik.Place) -> None:
     ``drik.panchaka_rahitha`` (``udhaya_lagna_muhurtha``) does not exist.
 
     ``utils.sidereal_houses(..., b"P")`` enforces that exact geometric
-    condition (``|lat| >= 90 - true_eps``) in one cheap, deterministic call —
-    the same check ``drik.ascendant`` hits later inside
-    ``drik.panchaka_rahitha``. Probing it up front in the day frame fails fast
-    before any expensive limb runs and names the polar-circle edge honestly.
+    condition (``|lat| >= 90 - true_eps``) deterministically — the same check
+    ``drik.ascendant`` hits later inside ``drik.panchaka_rahitha``. Because
+    lunar nutation in obliquity moves ``90 - true_eps`` across a latitude
+    within a single day, probe across the full combined civil and Vedic day
+    span ``[min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0,
+    jd_next_rise_utc)]`` (endpoints plus interior samples so neither morning/
+    evening crossings nor mid-day nutation extrema can escape the day-frame
+    guard).
     """
-    try:
-        utils.sidereal_houses(jd_utc, place.latitude, place.longitude, b"P")
-    except swe.Error as exc:
-        raise ValueError(
-            f"latitude {place.latitude!r} lies at or beyond the polar circle "
-            f"on this date: the ecliptic does not cross the eastern horizon "
-            f"through all twelve signs in order, so the rising-sign table "
-            f"behind the panchaka-rahita veto is undefined"
-        ) from exc
+    span_start = min(midnight_utc, jd_rise_utc)
+    span_end = max(midnight_utc + 1.0, jd_next_rise_utc)
+    span = span_end - span_start
+    for frac in _RISING_SIGN_PROBE_FRACTIONS:
+        probe_jd_utc = span_start + frac * span
+        try:
+            utils.sidereal_houses(probe_jd_utc, place.latitude, place.longitude, b"P")
+        except swe.Error as exc:
+            raise ValueError(
+                f"latitude {place.latitude!r} lies at or beyond the polar circle "
+                f"on this date: the ecliptic does not cross the eastern horizon "
+                f"through all twelve signs in order, so the rising-sign table "
+                f"behind the panchaka-rahita veto is undefined"
+            ) from exc
 
 
 # The internal (never served) key under which compute_muhurat_for_day hands the
@@ -851,16 +877,29 @@ def compute_muhurat_for_day(
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
         ss = float_hours_to_hhmm(ss_hours)
 
+    # UTC boundaries of the civil day [midnight_utc, midnight_utc + 1.0] and
+    # Vedic day [jd_rise_utc, jd_next_rise_utc]. Computed once here from the
+    # verified sunrise hours so the polar-circle rising-sign probe below and
+    # the solved panchanga/Varjyam/Amrita spans in steps 3-7 share the exact
+    # same floats.
+    jd_rise_utc = _local_hours_to_utc_jd(target_date, sr_hours, place.timezone)
+    jd_next_rise_utc = _local_hours_to_utc_jd(
+        target_date + timedelta(days=1), next_sr_hours, place.timezone,
+    )
+    midnight_utc = jd_utc - 0.5
+
     # Polar-circle rising-sign check (part of the day frame): at or beyond the
     # polar circle (|lat| >= 90 - true obliquity), days outside the solstice
     # polar-day/night windows still have a sunrise and sunset, yet the ecliptic
     # does not cross the eastern horizon through all twelve signs in order.
-    # Detect that geometric edge here before running any expensive limb, keeping
-    # the 'panchaka' limb name for wire compatibility while naming the real
-    # reason. Non-polar library failures in drik.panchaka_rahitha still surface
-    # with the generic message at step 8 below.
+    # Probe across the full combined civil and Vedic day span so intra-day
+    # lunar nutation crossings are caught here before running any expensive
+    # limb, keeping the 'panchaka' limb name for wire compatibility while
+    # naming the real reason. Non-polar library failures in
+    # drik.panchaka_rahitha still surface with the generic message at step 8
+    # below.
     try:
-        _require_rising_sign_table(jd_utc, place)
+        _require_rising_sign_table(midnight_utc, jd_rise_utc, jd_next_rise_utc, place)
     except ValueError as exc:
         logger.error("muhurat_panchaka_polar_circle", exc_info=True)
         raise MuhurtaLimbError(
@@ -888,16 +927,11 @@ def compute_muhurat_for_day(
     # end of the limb actually served, not of the one in force at noon.
     #
     # ``jd_rise`` is a LOCAL-clock JD (pyjhora's transport, which subtracts the
-    # timezone itself) and ``jd_rise_utc`` the true UTC one for the direct
-    # longitude reads — the same two-JD discipline as ``jd``/``jd_utc`` above.
+    # timezone itself); ``jd_rise_utc``, ``jd_next_rise_utc`` and
+    # ``midnight_utc`` above are the true UTC equivalents for the direct
+    # longitude reads and solved boundaries — the same two-JD discipline as
+    # ``jd``/``jd_utc`` above.
     jd_rise = swe.julday(y, m, d, sr_hours)
-    jd_rise_utc = _local_hours_to_utc_jd(target_date, sr_hours, place.timezone)
-    jd_next_rise_utc = _local_hours_to_utc_jd(
-        target_date + timedelta(days=1), next_sr_hours, place.timezone,
-    )
-    # Local midnight as a UTC Julian Day: every solved boundary below is served
-    # as float hours after it.
-    midnight_utc = jd_utc - 0.5
     #
     # The NAME of each single-body limb (nakshatra, yoga) is computed DIRECTLY
     # from the sidereal longitudes (13°20' buckets) — a deterministic, valid name
