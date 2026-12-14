@@ -702,6 +702,40 @@ _POLAR_EDGE_TABLE: tuple[tuple[float, dt.date, str], ...] = (
     (-78.0, dt.date(2026, 12, 21), "sunrise"),
 )
 
+# Intra-day lunar nutation crossings in both hemispheres where local noon
+# sits strictly equatorward of the polar circle (|lat| < 90 - true_eps(noon)),
+# yet 90 - true_eps crosses |lat| elsewhere inside the combined civil/Vedic day
+# span [min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0, jd_next_rise_utc)].
+# Measured with python -u .claude/tmp/nutation_probe.py (and verified identical
+# under both Moshier and Swiss runtimes): includes morning crossings, evening
+# crossings, mid-day circle peaks (noon above both poleward endpoints), and
+# dates where each individual probe fraction in (0.0, 0.25, 0.5, 0.75, 1.0) is
+# the sole failing instant.
+_NUTATION_CROSSING_CASES: tuple[tuple[str, float, dt.date], ...] = (
+    # Morning crossings (circle rising across the day):
+    ("morning_start_north", 66.561588, dt.date(2026, 3, 20)),
+    ("morning_start_south", -66.561588, dt.date(2026, 3, 20)),
+    ("morning_sunrise_north", 66.561590, dt.date(2026, 3, 20)),
+    ("morning_sunrise_south", -66.561590, dt.date(2026, 3, 20)),
+    # Interior circle troughs (obliquity peaks): both endpoints and noon pass,
+    # while a single interior probe fraction fails.
+    ("interior_q1_north", 66.56195140, dt.date(2026, 8, 3)),
+    ("interior_q1_south", -66.56195140, dt.date(2026, 8, 3)),
+    ("interior_mid_north", 66.56231948, dt.date(2026, 12, 29)),
+    ("interior_mid_south", -66.56199018, dt.date(2026, 6, 8)),
+    ("interior_q3_north", 66.56158228, dt.date(2026, 3, 18)),
+    ("interior_q3_south", -66.56158227, dt.date(2026, 3, 18)),
+    # Evening crossings (circle falling across the day):
+    ("evening_end_north", 66.561629, dt.date(2026, 3, 28)),
+    ("evening_end_south", -66.561629, dt.date(2026, 3, 28)),
+    ("evening_loop_north", 66.561635, dt.date(2026, 3, 28)),
+    ("evening_loop_south", -66.561635, dt.date(2026, 3, 28)),
+    # Mid-day circle peaks: noon sits at a local maximum of 90 - true_eps above
+    # both poleward endpoints (morning and evening both fail while noon passes).
+    ("midday_peak_north", 66.5616605, dt.date(2026, 3, 25)),
+    ("midday_peak_south", -66.5616605, dt.date(2026, 3, 25)),
+)
+
 # Canonical JSON SHA-256 of the served DayMuhurat payload (all wire keys,
 # excluding the internal VARJYAM_HOURS_KEY) captured on untouched base 27dfd08
 # and verified byte-identical under both Swiss data files and Moshier fallback.
@@ -762,18 +796,117 @@ class TestPolarCircleRisingSignEdge:
         """Derive ``90 - true_obliquity`` at test time and prove the guard flips
         at that exact geometric circle (not a hard-coded constant) in both
         hemispheres across the entire served scan span."""
-        jd_utc = swe.julday(target_date.year, target_date.month, target_date.day, 12.0)
-        true_eps = swe.calc_ut(jd_utc, swe.ECL_NUT)[0][0]
-        circle = 90.0 - true_eps
+        midnight_utc = swe.julday(target_date.year, target_date.month, target_date.day, 0.0)
+        jd_rise_utc = midnight_utc + 0.25
+        jd_next_rise_utc = midnight_utc + 1.25
+        circles = [
+            90.0 - swe.calc_ut(midnight_utc + frac * 1.25, swe.ECL_NUT)[0][0]
+            for frac in (0.0, 0.25, 0.5, 0.75, 1.0)
+        ]
 
-        inside = utils.make_place("Inside", sign * (circle - 1e-4), 15.0, 1.0)
-        m._require_rising_sign_table(jd_utc, inside)
+        inside = utils.make_place("Inside", sign * (min(circles) - 1e-4), 15.0, 1.0)
+        m._require_rising_sign_table(midnight_utc, jd_rise_utc, jd_next_rise_utc, inside)
 
-        outside = utils.make_place("Outside", sign * (circle + 1e-4), 15.0, 1.0)
+        outside = utils.make_place("Outside", sign * (max(circles) + 1e-4), 15.0, 1.0)
         with pytest.raises(ValueError, match="polar circle") as exc:
-            m._require_rising_sign_table(jd_utc, outside)
+            m._require_rising_sign_table(midnight_utc, jd_rise_utc, jd_next_rise_utc, outside)
         assert "rising-sign" in str(exc.value).lower()
         assert isinstance(exc.value.__cause__, swe.Error)
+
+    @pytest.mark.parametrize("sign", [1.0, -1.0])
+    def test_require_rising_sign_table_enforces_both_civil_and_vedic_span_bounds(
+        self, sign
+    ):
+        """Span bounds take ``min(midnight_utc, jd_rise_utc)`` and
+        ``max(midnight_utc + 1.0, jd_next_rise_utc)`` so neither an earlier
+        Vedic start nor a later civil midnight can escape the probe."""
+        # Case 1: jd_rise_utc < midnight_utc on a morning-rising nutation day
+        # (2026-03-20): circle(jd_rise_utc) < |lat| < circle(midnight_utc).
+        mid_morn = swe.julday(2026, 3, 20, -1.0)
+        early_rise = mid_morn - 0.25
+        c_early = 90.0 - swe.calc_ut(early_rise, swe.ECL_NUT)[0][0]
+        c_mid = 90.0 - swe.calc_ut(mid_morn, swe.ECL_NUT)[0][0]
+        assert c_early < c_mid
+        place_early = utils.make_place("EarlyRise", sign * 0.5 * (c_early + c_mid), 15.0, 1.0)
+        with pytest.raises(ValueError, match="polar circle"):
+            m._require_rising_sign_table(mid_morn, early_rise, mid_morn + 1.25, place_early)
+
+        # Case 2: jd_next_rise_utc < midnight_utc + 1.0 on an evening-falling
+        # nutation day (2026-03-28): circle(midnight_utc + 1.0) < |lat| <
+        # circle(jd_next_rise_utc).
+        mid_eve = swe.julday(2026, 3, 28, -1.0)
+        early_next_rise = mid_eve + 0.75
+        c_nrise = 90.0 - swe.calc_ut(early_next_rise, swe.ECL_NUT)[0][0]
+        c_end_civil = 90.0 - swe.calc_ut(mid_eve + 1.0, swe.ECL_NUT)[0][0]
+        assert c_end_civil < c_nrise
+        place_civil = utils.make_place("CivilEnd", sign * 0.5 * (c_end_civil + c_nrise), 15.0, 1.0)
+        with pytest.raises(ValueError, match="polar circle"):
+            m._require_rising_sign_table(mid_eve, mid_eve + 0.25, early_next_rise, place_civil)
+
+    @pytest.mark.parametrize(
+        "case_id,lat,target_date",
+        _NUTATION_CROSSING_CASES,
+        ids=[c[0] for c in _NUTATION_CROSSING_CASES],
+    )
+    def test_nutation_crossings_raise_polar_panchaka_early_in_both_hemispheres(
+        self, monkeypatch, caplog, case_id, lat, target_date
+    ):
+        """Lunar nutation in obliquity moves ``90 - true_obliquity`` across a
+        latitude within a single civil/Vedic day. Morning crossings, evening
+        crossings, mid-day peaks (noon above both poleward endpoints), and
+        interior obliquity peaks must all be caught up front by the day-frame
+        guard before any expensive limb runs, in both hemispheres."""
+        called: list[str] = []
+        for attr in (
+            "tithi",
+            "karana",
+            "gauri_choghadiya",
+            "raahu_kaalam",
+            "panchaka_rahitha",
+            "lunar_month",
+            "next_solar_eclipse",
+        ):
+            def _forbid(*_a, _name=attr, **_k):
+                called.append(_name)
+                raise AssertionError(f"expensive limb {_name} ran past polar guard")
+
+            monkeypatch.setattr(m.drik, attr, _forbid)
+
+        place = utils.make_place(case_id, lat, 15.0, 1.0)
+        with caplog.at_level(logging.ERROR, logger="bphs_core.muhurat"):
+            with pytest.raises(m.MuhurtaLimbError) as exc:
+                m.compute_muhurat_for_day(place, target_date)
+
+        assert exc.value.limb == "panchaka"
+        assert exc.value.hint == m._POLAR_RISING_SIGN_HINT
+        assert isinstance(exc.value.__cause__, ValueError)
+        assert isinstance(exc.value.__cause__.__cause__, swe.Error)
+        assert called == []
+        assert any(
+            "muhurat_panchaka_polar_circle" in rec.message for rec in caplog.records
+        )
+
+    @pytest.mark.parametrize(
+        "lat,target_date",
+        [
+            (66.561590, dt.date(2026, 3, 20)),
+            (66.561635, dt.date(2026, 3, 28)),
+            (66.5616605, dt.date(2026, 3, 25)),
+            (-66.5616605, dt.date(2026, 3, 25)),
+        ],
+    )
+    def test_nutation_crossings_unpatched_end_to_end(self, lat, target_date):
+        """Unpatched end-to-end check on morning, evening, and mid-day-peak
+        nutation crossings: must raise the named polar-circle rising-sign edge
+        rather than failing late in ``drik.panchaka_rahitha`` with the generic
+        hint."""
+        place = utils.make_place("NutationUnpatched", lat, 15.0, 1.0)
+        with pytest.raises(m.MuhurtaLimbError) as exc:
+            m.compute_muhurat_for_day(place, target_date)
+        assert exc.value.limb == "panchaka"
+        assert exc.value.hint == m._POLAR_RISING_SIGN_HINT
+        assert isinstance(exc.value.__cause__, ValueError)
+        assert isinstance(exc.value.__cause__.__cause__, swe.Error)
 
     @pytest.mark.parametrize(
         "lat,target_date",
@@ -814,8 +947,9 @@ class TestPolarCircleRisingSignEdge:
         )
 
     def test_probe_uses_utc_jd_not_local_jd(self, monkeypatch):
-        """``utils.sidereal_houses`` expects UTC JD (``jd_utc``), not the local
-        pyjhora ``jd``."""
+        """``utils.sidereal_houses`` expects UTC JDs across the full combined
+        civil/Vedic day span ``[min(midnight_utc, jd_rise_utc),
+        max(midnight_utc + 1.0, jd_next_rise_utc)]``, not local pyjhora JDs."""
         seen_jds: list[float] = []
         real = utils.sidereal_houses
 
@@ -824,14 +958,25 @@ class TestPolarCircleRisingSignEdge:
             return real(jd_u, lat, lon, hsys)
 
         monkeypatch.setattr(utils, "sidereal_houses", _spy)
-        place = utils.make_place("TzCheck", 66.8, 80.0, 5.5)
+        place = utils.make_place("TzCheck", 60.0, 80.0, 5.5)
         target = dt.date(2026, 3, 20)
-        expected_jd_utc = swe.julday(2026, 3, 20, 12.0 - 5.5)
+        jd_local = swe.julday(2026, 3, 20, 12.0)
+        sr_h = m._event_hours(m.drik.sunrise(jd_local, place)[0])
+        nsr_h = m._event_hours(m.drik.sunrise(jd_local + 1.0, place)[0])
+        midnight_utc = swe.julday(2026, 3, 20, 12.0 - 5.5) - 0.5
+        jd_rise_utc = m._local_hours_to_utc_jd(target, sr_h, 5.5)
+        jd_next_rise_utc = m._local_hours_to_utc_jd(
+            target + dt.timedelta(days=1), nsr_h, 5.5,
+        )
+        span_start = min(midnight_utc, jd_rise_utc)
+        span_end = max(midnight_utc + 1.0, jd_next_rise_utc)
+        expected = [
+            pytest.approx(span_start + frac * (span_end - span_start), abs=1e-9)
+            for frac in (0.0, 0.25, 0.5, 0.75, 1.0)
+        ]
 
-        with pytest.raises(m.MuhurtaLimbError) as exc:
-            m.compute_muhurat_for_day(place, target)
-        assert exc.value.limb == "panchaka"
-        assert seen_jds == [pytest.approx(expected_jd_utc, abs=1e-9)]
+        m.compute_muhurat_for_day(place, target)
+        assert seen_jds == expected
 
     def test_unexpected_house_error_is_not_mislabelled_as_polar_circle(self, monkeypatch):
         """A non-``swisseph.Error`` raised by ``utils.sidereal_houses`` must not

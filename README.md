@@ -365,16 +365,21 @@ Two polar-latitude limits produce `muhurat_limb_error` deterministically:
   request is refused immediately.
 - **At or beyond the polar circles (`limb: "panchaka"`):** where
   `|latitude| >= 90° - true obliquity` (~66.56° in 2026; ~66.53° in 1800 to
-  ~66.61° in 2399, symmetric across North and South), even on dates outside the
-  solstice polar-day/night windows that still have a real sunrise and sunset, a
-  cap of the ecliptic never sets and the opposite cap never rises. Because the
-  eastern horizon no longer traverses all twelve signs in order, the rising-sign
+  ~66.61° in 2399, symmetric across North and South) at any point across the
+  combined civil and Vedic day span, even on dates outside the solstice
+  polar-day/night windows that still have a real sunrise and sunset, a cap of
+  the ecliptic never sets and the opposite cap never rises. Because the eastern
+  horizon no longer traverses all twelve signs in order, the rising-sign
   (*udaya lagna*) table behind the panchaka-rahita veto does not exist
   (Surya Siddhanta III.42–45). The engine detects this edge up front in the day
   frame and returns `422` `muhurat_limb_error` naming `limb: "panchaka"` and the
-  polar-circle rising-sign limit. Strictly equatorward latitudes
-  (`|latitude| < 90° - true obliquity`) are served for daily muhurat and
-  lagna-shuddhi scans.
+  polar-circle rising-sign limit. Staying strictly equatorward of the polar
+  circles (`|latitude| < 90° - true obliquity` across the day) is therefore a
+  necessary condition for daily muhurat and lagna-shuddhi scans, not a
+  sufficiency guarantee: in a narrow sub-circle band just equatorward of the
+  polar circle (for example `66.56°` on `2026-03-20`), the upstream rising-sign
+  boundary solver can also fail closed with `422` `muhurat_limb_error`
+  (`limb: "panchaka"`).
 
 The second is a birth with no classical Shadbala. Tribhaga, hora and vara bala
 (BPHS 27.12-13) are counted from sunrise and sunset, so where the Sun neither
