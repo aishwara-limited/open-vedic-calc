@@ -241,7 +241,7 @@ Endpoints under `/v1/`:
 | POST | `/transits` | Saturn/Jupiter gochara, Sade Sati, Vedha |
 | POST | `/special-points` | Arudha, Upapada, Atmakaraka, Karakamsa |
 | POST | `/compat` | Ashtakoota (36 points), Mangal dosha, dasha overlaps |
-| GET | `/source` | License, source URL, running commit |
+| GET | `/source` | License, source URL, running commit, live ephemeris (`ephe_loaded`, `ephemeris_source`, `ephemeris_license`), live sidereal mode and J2000 ayanamsa (`sidereal_mode`, `ayanamsa_epoch`, `ayanamsa_deg`) |
 
 ### Chart: choosing the position conventions
 

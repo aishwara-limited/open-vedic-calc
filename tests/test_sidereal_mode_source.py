@@ -28,6 +28,9 @@ from __future__ import annotations
 import ast
 import math
 import pathlib
+import subprocess
+import sys
+import textwrap
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -155,8 +158,28 @@ def test_source_endpoint_reports_live_lahiri_at_j2000() -> None:
     assert body["ayanamsa_epoch"] == "J2000"
     assert isinstance(body["ayanamsa_deg"], float)
     assert math.isfinite(body["ayanamsa_deg"])
+    assert body["ayanamsa_deg"] == round(utils.LAHIRI_J2000_AYANAMSA_DEG, 9)
     assert abs(body["ayanamsa_deg"] - utils.LAHIRI_J2000_AYANAMSA_DEG) <= 1e-8
     assert abs(body["ayanamsa_deg"] - utils.FAGAN_BRADLEY_J2000_AYANAMSA_DEG) > 0.88
+
+
+def test_probe_rounds_ayanamsa_deg_to_exact_9_decimals() -> None:
+    """``probe_sidereal_mode`` pins exact 9-decimal rounding on the returned float.
+
+    At J2000 the raw swisseph float (``23.8570923254552``) differs from its
+    9-decimal rounded value (``23.857092325``) at the 10th decimal place, so
+    exact float equality goes RED if ``round(ayanamsa_deg, 9)`` is dropped.
+    """
+    raw = utils.ayanamsa_at_jd(utils.AYANAMSA_PROBE_JD)
+    expected = round(raw, 9)
+    assert raw != expected, (
+        "precondition failed: raw J2000 ayanamsa already equals its 9-decimal "
+        "rounding, so exact-rounding coverage would be vacuous"
+    )
+    mode, deg = utils.probe_sidereal_mode()
+    assert mode == "lahiri"
+    assert deg == expected
+    assert deg == 23.857092325
 
 
 def test_source_calls_canonical_probe_live_per_request(
@@ -204,34 +227,96 @@ def test_source_reflects_canonical_probe_output(
     assert body["ayanamsa_deg"] == deg
 
 
-def test_chart_and_probe_share_single_canonical_ayanamsa_helper() -> None:
-    """``Chart._compute`` and ``compute_lagna_at_jd`` must route through ``utils.ayanamsa_at_jd``.
+_PRODUCTION_PACKAGES = ("bphs_core", "app")
+_BOUNDARY_FILE = pathlib.Path("bphs_core") / "utils.py"
+_FORBIDDEN_AYANAMSA_CALLS = {
+    "get_ayanamsa_value",
+    "get_ayanamsa",
+    "get_ayanamsa_ut",
+    "get_ayanamsa_ex",
+    "get_ayanamsa_ex_ut",
+}
 
-    AST-checked so neither module can quietly reintroduce a separate direct
-    ``drik.get_ayanamsa_value`` call outside ``bphs_core/utils.py``.
-    """
-    for rel in ("bphs_core/chart.py", "bphs_core/lagna_shuddhi.py"):
-        tree = ast.parse((_REPO_ROOT / rel).read_text(encoding="utf-8"), filename=rel)
-        direct_drik_calls = [
-            node.lineno
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "get_ayanamsa_value"
-        ]
-        canonical_calls = [
-            node.lineno
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "ayanamsa_at_jd"
-        ]
-        assert direct_drik_calls == [], (
-            f"{rel} calls get_ayanamsa_value directly at lines {direct_drik_calls} "
-            "instead of sharing utils.ayanamsa_at_jd"
+
+def _direct_ayanamsa_calls(tree: ast.AST) -> list[int]:
+    """Line numbers of direct ayanamsa calls (``obj.fn(...)`` or bare ``fn(...)``)
+    or bare from-imports of forbidden ayanamsa helpers."""
+    lines: list[int] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            name = (
+                fn.attr
+                if isinstance(fn, ast.Attribute)
+                else (fn.id if isinstance(fn, ast.Name) else None)
+            )
+            if name in _FORBIDDEN_AYANAMSA_CALLS:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _FORBIDDEN_AYANAMSA_CALLS:
+                    lines.append(node.lineno)
+    return sorted(set(lines))
+
+
+def _canonical_ayanamsa_calls(tree: ast.AST) -> list[int]:
+    lines: list[int] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        name = (
+            fn.attr
+            if isinstance(fn, ast.Attribute)
+            else (fn.id if isinstance(fn, ast.Name) else None)
         )
-        assert len(canonical_calls) >= 1, (
-            f"{rel} does not call utils.ayanamsa_at_jd"
+        if name == "ayanamsa_at_jd":
+            lines.append(node.lineno)
+    return lines
+
+
+def test_chart_and_probe_share_single_canonical_ayanamsa_helper() -> None:
+    """Only ``bphs_core/utils.py`` may call direct library ayanamsa entry points.
+
+    Sweeps every ``.py`` module across ``bphs_core/`` and ``app/`` (mirroring
+    ``tests/test_graha_body_ids.py::TestNoRawBodyIdCallsOutsideBoundary``) and
+    forbids both ``obj.fn(...)`` (``ast.Attribute``) and bare ``fn(...)``
+    (``ast.Name``) calls — plus bare from-imports — for ``get_ayanamsa_value``,
+    ``get_ayanamsa``, ``get_ayanamsa_ut``, ``get_ayanamsa_ex``, and
+    ``get_ayanamsa_ex_ut`` outside ``bphs_core/utils.py``.
+    """
+    scanned = 0
+    boundary_calls = 0
+    offenders: list[str] = []
+    canonical_counts: dict[str, int] = {}
+
+    for package in _PRODUCTION_PACKAGES:
+        pkg_dir = _REPO_ROOT / package
+        assert pkg_dir.is_dir(), f"production package {package} not found"
+        for py in sorted(pkg_dir.rglob("*.py")):
+            rel = py.relative_to(_REPO_ROOT)
+            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(rel))
+            scanned += 1
+            hits = _direct_ayanamsa_calls(tree)
+            if rel == _BOUNDARY_FILE:
+                boundary_calls = len(hits)
+            elif hits:
+                offenders.append(f"{rel.as_posix()}:{','.join(map(str, hits))}")
+            canonical_counts[rel.as_posix()] = len(_canonical_ayanamsa_calls(tree))
+
+    assert scanned >= 15, f"only {scanned} files scanned — wrong root?"
+    assert boundary_calls >= 1, (
+        "the detector found no direct ayanamsa call even inside "
+        "bphs_core/utils.py — the guard is no longer detecting anything"
+    )
+    assert not offenders, (
+        "direct ayanamsa calls outside the sanctioned boundary "
+        f"(bphs_core/utils.py): {offenders}. Route every ayanamsa read through "
+        "utils.ayanamsa_at_jd(jd)."
+    )
+    for rel_posix in ("bphs_core/chart.py", "bphs_core/lagna_shuddhi.py"):
+        assert canonical_counts.get(rel_posix, 0) >= 1, (
+            f"{rel_posix} does not call utils.ayanamsa_at_jd"
         )
 
 
@@ -349,6 +434,33 @@ def test_probe_fails_closed_when_library_default_global_disagrees_with_serving_t
     assert abs(deg - utils.LAHIRI_J2000_AYANAMSA_DEG) <= 1e-8
 
 
+def test_probe_accepts_lowercase_library_default_mode() -> None:
+    """``drik.set_ayanamsa_mode('lahiri')`` writes lowercase ``'lahiri'`` to ``_DEFAULT_AYANAMSA_MODE``.
+
+    Pins the ``.upper()`` normalization in ``probe_sidereal_mode`` so removing it
+    turns this test RED rather than silently breaking lowercase library config.
+    """
+    def run_lowercase_default() -> tuple[str, float]:
+        mode_ok, _ = utils.probe_sidereal_mode()
+        assert mode_ok == "lahiri"
+        drik.set_ayanamsa_mode("lahiri")
+        try:
+            assert jhora_const._DEFAULT_AYANAMSA_MODE == "lahiri", (
+                "precondition failed: expected lowercase 'lahiri' on "
+                f"_DEFAULT_AYANAMSA_MODE, got {jhora_const._DEFAULT_AYANAMSA_MODE!r}"
+            )
+            return utils.probe_sidereal_mode()
+        finally:
+            drik.set_ayanamsa_mode("LAHIRI")
+
+    before, (mode, deg) = _on_fresh_thread(run_lowercase_default)
+    assert before is False
+    assert mode == "lahiri", (
+        f"probe_sidereal_mode failed to normalize lowercase 'lahiri', got {mode!r}"
+    )
+    assert deg == round(utils.LAHIRI_J2000_AYANAMSA_DEG, 9)
+
+
 def test_tolerance_rejects_every_non_lahiri_predefined_swisseph_mode() -> None:
     """Prove ``SIDEREAL_MODE_TOLERANCE_DEG`` separates Lahiri from every other ``SIDM_*`` mode."""
     def sweep_all_modes() -> list[tuple[str, str, float]]:
@@ -395,3 +507,93 @@ def test_apply_sidereal_mode_refuses_missing_library_entry(
     monkeypatch.setattr(jhora_const, "available_ayanamsa_modes", stripped)
     with pytest.raises(RuntimeError, match="LAHIRI"):
         utils.apply_sidereal_mode()
+
+
+@pytest.mark.parametrize("bad_modes", [None, ["LAHIRI"], "LAHIRI", 123])
+def test_apply_sidereal_mode_refuses_non_dict_modes_map(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_modes: Any,
+) -> None:
+    """Non-dict ``available_ayanamsa_modes`` must raise fail-closed ``RuntimeError``, never ``AttributeError``."""
+    monkeypatch.setattr(jhora_const, "available_ayanamsa_modes", bad_modes)
+    with pytest.raises(RuntimeError, match="LAHIRI"):
+        utils.apply_sidereal_mode()
+
+
+def test_apply_sidereal_mode_refuses_deleted_modes_attribute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Removing ``available_ayanamsa_modes`` altogether must raise ``RuntimeError``."""
+    monkeypatch.delattr(jhora_const, "available_ayanamsa_modes")
+    with pytest.raises(RuntimeError, match="LAHIRI"):
+        utils.apply_sidereal_mode()
+
+
+def test_importing_the_package_is_what_validates_the_sidereal_mode() -> None:
+    """Import ``bphs_core`` into a fresh interpreter whose ``LAHIRI`` mapping is corrupted.
+
+    Mirrors ``tests/test_lunar_node_model.py::test_importing_the_package_is_what_pins_the_model``:
+    in-process, ``bphs_core.utils`` has already imported, so only a fresh
+    subprocess proves the module-level ``apply_sidereal_mode()`` call executes
+    at package import time.
+    """
+    probe = textwrap.dedent(
+        """
+        import swisseph as swe
+        from jhora import const
+
+        const.available_ayanamsa_modes["LAHIRI"] = swe.SIDM_FAGAN_BRADLEY
+        try:
+            import bphs_core  # noqa: F401  -- the import under test
+        except RuntimeError as exc:
+            print(f"RESULT RAISED {exc}")
+        else:
+            print("RESULT IMPORTED_WITHOUT_ERROR")
+        """
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert completed.returncode == 0, (
+        f"probe interpreter failed:\nstdout:\n{completed.stdout}\n"
+        f"stderr:\n{completed.stderr}"
+    )
+    results = [line for line in completed.stdout.splitlines() if line.startswith("RESULT ")]
+    assert results, f"probe produced no RESULT line:\nstdout:\n{completed.stdout}"
+    outcome = results[-1]
+    assert outcome.startswith("RESULT RAISED ") and "LAHIRI" in outcome, (
+        "importing bphs_core did not execute apply_sidereal_mode() and fail closed "
+        f"when jhora.const.available_ayanamsa_modes['LAHIRI'] was corrupted: {outcome!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5. Public README endpoint table stays aligned with SourceInfo
+# ---------------------------------------------------------------------------
+
+
+def test_readme_source_endpoint_row_lists_live_ephemeris_and_sidereal_fields() -> None:
+    """``README.md``'s ``GET /source`` table row must document live ephemeris and sidereal fields."""
+    readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    source_rows = [
+        line for line in readme.splitlines()
+        if line.startswith("| GET |") and "`/source`" in line
+    ]
+    assert len(source_rows) == 1, f"expected 1 GET /source row in README.md, found {source_rows!r}"
+    row = source_rows[0]
+    for token in (
+        "ephe_loaded",
+        "ephemeris_source",
+        "sidereal_mode",
+        "ayanamsa_epoch",
+        "ayanamsa_deg",
+    ):
+        assert token in row, (
+            f"README.md GET /source row omits required SourceInfo field {token!r}: {row!r}"
+        )
