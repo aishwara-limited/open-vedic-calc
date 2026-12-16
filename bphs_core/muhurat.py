@@ -453,10 +453,17 @@ def _yoga_from_sun_moon(jd: float) -> tuple[str, int]:
 
 
 class InstantPanchanga(NamedTuple):
-    """The three Sun-Moon panchanga limbs prevailing at one instant."""
+    """The Sun-Moon panchanga limbs prevailing at one instant.
+
+    ``tithi_index`` (1-30) is the number the ``tithi`` name is taken from, and
+    ``nakshatra_index`` (1-27) the Moon's star from the same read, so the
+    panchaka-rahita sum taken from them agrees with the served tithi exactly.
+    """
     tithi: str
     karana: str
     yoga: str
+    tithi_index: int
+    nakshatra_index: int
 
 
 def panchanga_from_longitudes(sun_sid: float, moon_sid: float) -> InstantPanchanga:
@@ -495,6 +502,7 @@ def panchanga_from_longitudes(sun_sid: float, moon_sid: float) -> InstantPanchan
     yoga_idx = int(((sun_sid + moon_sid) % 360.0) // _NAK_SPAN)
     return InstantPanchanga(
         get_tithi_name(tithi_idx), get_karana_name(karana_idx), YOGAS[yoga_idx],
+        tithi_idx, nakshatra_index_from_longitude(moon_sid),
     )
 
 

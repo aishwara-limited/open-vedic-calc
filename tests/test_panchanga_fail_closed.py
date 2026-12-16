@@ -358,7 +358,8 @@ class TestScoreInstantFailClosed:
         penalty. The instant's limbs are fixed through the scorer's own seam
         (the real InstantPanchanga shape) so the one difference is the tithi."""
         def limbs(tithi):
-            return lambda jd: m.InstantPanchanga(tithi, "Bava", "Siddhi")
+            index = 30 if tithi == "Krishna Amavasya" else 5
+            return lambda jd: m.InstantPanchanga(tithi, "Bava", "Siddhi", index, 1)
 
         monkeypatch.setattr(ls, "panchanga_at_instant", limbs("Shukla Panchami"))
         score_ok, detail_ok = _score(_base_day_data())

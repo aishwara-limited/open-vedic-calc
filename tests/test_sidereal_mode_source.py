@@ -314,10 +314,22 @@ def test_chart_and_probe_share_single_canonical_ayanamsa_helper() -> None:
         f"(bphs_core/utils.py): {offenders}. Route every ayanamsa read through "
         "utils.ayanamsa_at_jd(jd)."
     )
-    for rel_posix in ("bphs_core/chart.py", "bphs_core/lagna_shuddhi.py"):
-        assert canonical_counts.get(rel_posix, 0) >= 1, (
-            f"{rel_posix} does not call utils.ayanamsa_at_jd"
-        )
+    assert canonical_counts.get("bphs_core/chart.py", 0) >= 1, (
+        "bphs_core/chart.py does not call utils.ayanamsa_at_jd"
+    )
+    # The electional scan reads no ayanamsa of its own any more: its lagna is
+    # the chart's ascendant, from the sidereal house call (nutation out), not
+    # a tropical ascendant less the mean ayanamsa. Pinned here because this
+    # test used to REQUIRE an ayanamsa read in that module.
+    ls_tree = ast.parse(
+        (_REPO_ROOT / "bphs_core" / "lagna_shuddhi.py").read_text(encoding="utf-8"))
+    house_calls = [
+        n for n in ast.walk(ls_tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "sidereal_houses"
+    ]
+    assert canonical_counts.get("bphs_core/lagna_shuddhi.py", 0) == 0
+    assert len(house_calls) >= 1, "the scan's lagna is not read from utils.sidereal_houses"
 
 
 # ---------------------------------------------------------------------------

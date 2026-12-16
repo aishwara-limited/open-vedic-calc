@@ -41,7 +41,9 @@ WHAT IS COMPUTED.
 
 The lagna is the sidereal (Lahiri) ascendant at the instant, taken the way the
 chart is (``utils.sidereal_houses(..., b"P")`` -> ``ascmc[0]``, see
-``bphs_core.chart``); the tithi and nakshatra come from the engine's own
+``bphs_core.chart``) and as the electional scans take every instant's
+``lagna_sign`` (``lagna_shuddhi.compute_lagna_at_jd``), so a scored instant's
+panchaka, its lagna and the chart for that instant agree; the tithi and nakshatra come from the engine's own
 sidereal Sun and Moon through the same helpers as the per-instant panchanga
 (``muhurat.tithi_index_from_longitudes`` / ``nakshatra_index_from_longitude``).
 
@@ -78,14 +80,26 @@ FREE_REMAINDERS = frozenset({0, 3, 5, 7})
 # segments; 20 minutes costs about 40% fewer limb evaluations than 10.)
 _SCAN_STEP_DAYS = 20.0 / 1440.0
 
-# Bisection stops at this bracket width, about 0.09 s -- far inside the minute
-# the scans sample on and the +-2 minute agreement with published tables. One
+# Bisection stops at this bracket width, 1e-7 day = 8.64 ms, and a boundary
+# is stored at the bracket's UPPER end: the new limb holds at the stored
+# instant, and the true change lies at most 8.64 ms before it. So
+# ``segment_at`` and ``panchaka_at`` agree at every instant except within
+# 10 ms after a boundary (pinned by tests/test_panchaka.py). It used to be
+# 1e-6 day (86 ms): London, 2026-12-17 09:58:00 lies 17.8 ms after a change and
+# was served from the previous segment. (The electional scorer does not read
+# a segment's remainder at all: it sums its own instant's limbs, and takes
+# only the vaara from the segments -- see ``panchaka_from_limbs``.) One
 # consequence, stated: a rising sign that lasts LESS than the bracket is not
-# given a segment of its own; its sub-0.09 s is folded into the next sign's.
-# That happens only within a few hundredths of a degree of the polar circle,
-# where signs rise in a second or less (measured at 66.56 deg, 2026: the
-# shortest served segment ran 0.0-0.6 s), and the day still tiles exactly.
-_BOUNDARY_TOLERANCE_DAYS = 1e-6
+# given a segment of its own; it is folded into the next sign's. That happens
+# only within a few hundredths of a degree of the polar circle, where signs
+# rise in a fraction of a second, and the day still tiles exactly.
+_BOUNDARY_TOLERANCE_DAYS = 1e-7
+
+# Each segment also carries, under this key, the vaara (1-7 from Sunday) of
+# the Vedic day it belongs to. It is NOT on the wire -- the served
+# ``PanchakaSegment`` declares no such field, so the response model drops it --
+# and is how the electional scorer learns which vaara holds an instant.
+SEGMENT_VAARA_KEY = "_vaara"
 
 _HINT = (
     "the panchaka-rahita limb (tithi + vaara + nakshatra + lagna, mod 9) could "
@@ -207,6 +221,7 @@ def segments_between(lat: float, lon: float, jd_start: float, jd_end: float,
             segments.append({
                 "start_jd": jd, "end_jd": jd_end,
                 **classify(_remainder_of(key, vara)),
+                SEGMENT_VAARA_KEY: vara,
             })
     check_tiling(segments, jd_start, jd_end, vedic_day)
     return segments
@@ -253,6 +268,36 @@ def panchaka_at(jd_utc: float, place: drik.Place) -> dict:
         return classify(_remainder_of(key, vara_number(vedic_day)))
 
 
+def panchaka_from_limbs(tithi: int, vara: int, nakshatra: int, lagna: int) -> dict:
+    """``{remainder, name, is_free}`` for the four 1-based limb numbers."""
+    return classify(remainder(tithi, vara, nakshatra, lagna))
+
+
+def _segment_holding(segments: list[dict] | None, jd_utc: float,
+                     vedic_day: date_type) -> dict:
+    for s in segments or ():
+        if s["start_jd"] <= jd_utc < s["end_jd"]:
+            return s
+    raise muhurat.MuhurtaLimbError(
+        LIMB, vedic_day,
+        f"no panchaka segment covers JD {jd_utc}; an uncovered instant is "
+        f"never served as free",
+    )
+
+
+def vaara_at(segments: list[dict] | None, jd_utc: float, vedic_day: date_type) -> int:
+    """The vaara (1-7 from Sunday) of the Vedic day whose segment holds
+    *jd_utc*. RAISES, like :func:`segment_at`, when no segment holds it or
+    the segment carries no vaara."""
+    vara = _segment_holding(segments, jd_utc, vedic_day).get(SEGMENT_VAARA_KEY)
+    if isinstance(vara, bool) or not isinstance(vara, int) or not 1 <= vara <= 7:
+        raise muhurat.MuhurtaLimbError(
+            LIMB, vedic_day,
+            f"the panchaka segment holding JD {jd_utc} names no vaara ({vara!r})",
+        )
+    return vara
+
+
 def segment_at(segments: list[dict] | None, jd_utc: float,
                vedic_day: date_type) -> dict:
     """``{remainder, name, is_free}`` of the segment holding *jd_utc*.
@@ -261,11 +306,5 @@ def segment_at(segments: list[dict] | None, jd_utc: float,
     instant -- including when there are no segments at all -- because an
     instant with no computed panchaka is not a free one.
     """
-    for s in segments or ():
-        if s["start_jd"] <= jd_utc < s["end_jd"]:
-            return {"remainder": s["remainder"], "name": s["name"], "is_free": s["is_free"]}
-    raise muhurat.MuhurtaLimbError(
-        LIMB, vedic_day,
-        f"no panchaka segment covers JD {jd_utc}; an uncovered instant is "
-        f"never served as free",
-    )
+    s = _segment_holding(segments, jd_utc, vedic_day)
+    return {"remainder": s["remainder"], "name": s["name"], "is_free": s["is_free"]}
