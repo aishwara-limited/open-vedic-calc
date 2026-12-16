@@ -555,17 +555,16 @@ def test_importing_the_package_is_what_validates_the_sidereal_mode() -> None:
         [sys.executable, "-c", probe],
         cwd=_REPO_ROOT,
         capture_output=True,
-        text=True,
         timeout=300,
-        encoding="utf-8",
-        errors="replace",
     )
+    stdout = completed.stdout.decode("utf-8")
+    stderr = completed.stderr.decode("utf-8")
     assert completed.returncode == 0, (
-        f"probe interpreter failed:\nstdout:\n{completed.stdout}\n"
-        f"stderr:\n{completed.stderr}"
+        f"probe interpreter failed:\nstdout:\n{stdout}\n"
+        f"stderr:\n{stderr}"
     )
-    results = [line for line in completed.stdout.splitlines() if line.startswith("RESULT ")]
-    assert results, f"probe produced no RESULT line:\nstdout:\n{completed.stdout}"
+    results = [line for line in stdout.splitlines() if line.startswith("RESULT ")]
+    assert results, f"probe produced no RESULT line:\nstdout:\n{stdout}"
     outcome = results[-1]
     assert outcome.startswith("RESULT RAISED ") and "LAHIRI" in outcome, (
         "importing bphs_core did not execute apply_sidereal_mode() and fail closed "
