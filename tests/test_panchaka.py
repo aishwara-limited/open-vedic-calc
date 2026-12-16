@@ -459,7 +459,7 @@ def test_the_day_tables_sign_entries_are_the_charts(place, day):
     the nutation in longitude in (5.4 to 14.8 arcsec over 2026-27, measured
     every 6 h at three sites on the Swiss data; up to about 19 arcsec of
     either sign in other years), which on these December 2026 days moves
-    every entry 0.5 to 0.7 s EARLIER. The engine's own ``panchaka_at`` reads
+    every entry about 0.3 to 0.9 s earlier. The engine's own ``panchaka_at`` reads
     the same ascendant the segments do, so a check against it cannot see
     that."""
     segs = panchaka.panchaka_segments(place, day)
