@@ -244,6 +244,54 @@ def sidereal_ascendant(jd_ut: float, lat: float, lon: float) -> float:
     return swe.houses_ex(jd_ut, lat, lon, b"P", swe.FLG_SIDEREAL)[1][0] % 360.0
 
 
+def sidereal_ascendant_equal_house(jd_ut: float, lat: float, lon: float) -> float:
+    """Sidereal (Lahiri) ascendant from swisseph's equal-house call: the one a
+    chart takes beyond the polar circles, where the Placidus call raises. The
+    ascendant does not depend on the house system; only whether the call
+    succeeds does."""
+    _ensure_state()
+    return swe.houses_ex(jd_ut, lat, lon, b"E", swe.FLG_SIDEREAL)[1][0] % 360.0
+
+
+# Sign entries are located to this bracket, 1e-9 day = 86.4 microseconds: a
+# couple of float steps of a Julian Day near 2.46e6 (one step is 2**-31 day,
+# 40 microseconds), and two orders finer than the engine's 8.64 ms.
+SIGN_ENTRY_TOLERANCE_DAYS = 1e-9
+
+
+def ascendant_sign_entries(jd_start: float, jd_end: float, lat: float,
+                           lon: float) -> list[float]:
+    """Every instant in (*jd_start*, *jd_end*) at which the sidereal ascendant
+    (:func:`sidereal_ascendant`, the chart's convention) enters a new sign,
+    each located by bisection to :data:`SIGN_ENTRY_TOLERANCE_DAYS` and
+    returned as the bracket's upper end, the first instant read in the new
+    sign. The walk steps two minutes at a time; away from the polar circles
+    no sign rises in less than that."""
+    def sign(jd: float) -> int:
+        return int(sidereal_ascendant(jd, lat, lon) // 30.0)
+
+    step = 2.0 / 1440.0
+    entries: list[float] = []
+    t, s = jd_start, sign(jd_start)
+    while t < jd_end:
+        nxt = min(t + step, jd_end)
+        s_nxt = sign(nxt)
+        if s_nxt != s:
+            lo, hi = t, nxt
+            while hi - lo > SIGN_ENTRY_TOLERANCE_DAYS:
+                mid = 0.5 * (lo + hi)
+                if not lo < mid < hi:     # no float left between them
+                    break
+                if sign(mid) == s:
+                    lo = mid
+                else:
+                    hi = mid
+            if hi < jd_end:
+                entries.append(hi)
+        t, s = nxt, s_nxt
+    return entries
+
+
 def sidereal_sun_moon(jd_ut: float) -> tuple[float, float]:
     """Geometric sidereal (Lahiri) Sun and Moon, read straight from swisseph."""
     _ensure_state()

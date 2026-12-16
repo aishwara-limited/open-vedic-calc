@@ -381,6 +381,16 @@ def compute_lagna_at_jd(jd: float, lat: float, lon: float) -> tuple[str, str, fl
     while its panchaka -- cut from the chart's ascendant -- read the old one,
     and the chart at the same instant showed the old one too. One instant,
     one ascendant, wherever it is read.
+
+    The fallback is reachable from a scan, not only from a direct call. The
+    day frame refuses a polar day by probing the Placidus call at five
+    instants (``muhurat._require_rising_sign_table``), and the panchaka
+    segments read it every 20 minutes and at each bisection, while the scan
+    reads its lagna every candidate minute. The polar circle, 90 degrees less
+    the true obliquity, moves with the nutation, so a latitude can be on it
+    at one scanned minute and clear of it at every other read: measured at
+    0 E on 2027-03-09, 04:24 UT, within about 1e-11 degree of the circle
+    (tests/test_panchaka.py).
     """
     drik.set_ayanamsa_mode('LAHIRI')
     try:

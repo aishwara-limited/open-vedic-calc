@@ -17,8 +17,10 @@ HTTP surface without importing anything new.
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 import pytest
+import swisseph as swe
 
 from bphs_core import event_clock, muhurat, panchaka, utils
 from bphs_core import lagna_shuddhi as ls
@@ -438,3 +440,143 @@ def test_the_scan_lagna_is_the_charts_ascendant(lat, lon, tz, day, hhmm):
     want = ref.sidereal_ascendant(jd, lat, lon)
     assert asc == pytest.approx(want, abs=1e-9)
     assert sign == utils.SIGNS[int(want // 30)]
+
+
+EQUATOR = utils.make_place("equator", 0.0, -75.0, -5.0)
+EQUATOR_DAY = dt.date(2026, 12, 1)
+
+
+@pytest.mark.parametrize("place,day", [
+    (DELHI, DELHI_DAY), (LONDON, LONDON_DAY), (EQUATOR, EQUATOR_DAY),
+])
+def test_the_day_tables_sign_entries_are_the_charts(place, day):
+    """Every sign entry of the Vedic day, located independently -- swisseph's
+    sidereal house call, the chart's convention, bisected to 0.09 ms
+    (``ref.ascendant_sign_entries``) -- is a stored boundary of
+    the day table, at most 10 ms after the true entry and never before it.
+    That is well inside one second, and tight enough to see a second
+    ascendant convention: the tropical ascendant less the mean ayanamsa keeps
+    the nutation in longitude, 9.7-17.0 arcsec, which moves every entry
+    roughly a second EARLIER. The engine's own ``panchaka_at`` reads the same
+    ascendant the segments do, so a check against it cannot see that."""
+    segs = panchaka.panchaka_segments(place, day)
+    boundaries = [s["start_jd"] for s in segs[1:]]
+    entries = ref.ascendant_sign_entries(
+        segs[0]["start_jd"], segs[-1]["end_jd"], place.latitude, place.longitude)
+    # All twelve signs rise in a Vedic day away from the polar circles.
+    assert len(entries) >= 12, len(entries)
+    for entry in entries:
+        nearest = min(boundaries, key=lambda b: abs(b - entry))
+        late_s = (nearest - entry) * 86400.0
+        assert abs(late_s) < 1.0, (entry, late_s)
+        assert (-ref.SIGN_ENTRY_TOLERANCE_DAYS
+                <= nearest - entry <= TEN_MS_DAYS), (entry, late_s)
+
+
+# ---------------------------------------------------------------------------
+# The equal-house fallback of compute_lagna_at_jd: reachable, so pinned
+# ---------------------------------------------------------------------------
+
+def test_beyond_the_polar_circle_the_scan_lagna_is_the_equal_house_sidereal_ascendant():
+    """Where the Placidus call raises, compute_lagna_at_jd takes the ascendant
+    from the equal-house call, as Chart._compute does. The ascendant does not
+    depend on the house system, so it is still the chart's sidereal one."""
+    lat, lon = 70.0, 25.0
+    jd = ref.local_jd_ut(DELHI_DAY, 12 * 60, 0.0)
+    with pytest.raises(swe.Error):
+        utils.sidereal_houses(jd, lat, lon, b"P")
+    sign, lord, asc = ls.compute_lagna_at_jd(jd, lat, lon)
+    want = ref.sidereal_ascendant_equal_house(jd, lat, lon)
+    assert asc == pytest.approx(want, abs=1e-9)
+    assert sign == utils.SIGNS[int(want // 30)]
+    assert lord == utils.get_sign_lord(sign)
+
+
+# A fortnightly peak of the true obliquity falls at about 04:24 UT on
+# 2027-03-09, between two of the day frame's five probes and inside a
+# favourable window of a scan at 0 E on UTC (measured on the Swiss data and on
+# the Moshier fallback alike).
+POLAR_SLIVER_DAY = "2027-03-09"
+POLAR_SLIVER_LON = 0.0
+# Equatorward of the polar circle at every instant of that scan by about
+# 4e-6 deg, so the first scan below is an ordinary one.
+POLAR_SLIVER_SAFE_LAT = 66.56214
+
+
+@utils.serialized_ephemeris     # this thread's ephemeris state, as the scan reads it
+def _true_obliquity(jd_ut: float) -> float:
+    return swe.calc_ut(jd_ut, swe.ECL_NUT)[0][0]
+
+
+def test_a_scan_reaches_the_equal_house_fallback_and_serves_the_charts_ascendant(monkeypatch):
+    """The fallback is reachable from a real scan, so it stays, and is pinned.
+
+    A polar day is refused before any scoring: the day frame probes the
+    Placidus call at five instants across the day
+    (``muhurat._require_rising_sign_table``), and the panchaka segments read
+    it every 20 minutes and at each bisection. But Placidus is undefined where
+    ``|latitude| >= 90 - true obliquity``, and the true obliquity moves with
+    the nutation, so between those reads the polar circle can reach a
+    latitude that every one of them found clear. The scan reads its lagna at
+    every candidate minute. So at a latitude on the circle as it stands at the
+    scanned minute of greatest obliquity, and clear of it at every other read,
+    the scan alone finds Placidus undefined -- and must still serve the
+    chart's ascendant there, never a tropical one."""
+    real_houses = utils.sidereal_houses
+    real_lagna = ls.compute_lagna_at_jd
+    reads: dict[str, list] = {}
+    in_scan_lagna = [False]
+
+    def spy_houses(jd, lat, lon, house_system):
+        if not in_scan_lagna[0]:
+            if house_system == b"P":
+                reads["other"].append(jd)
+            return real_houses(jd, lat, lon, house_system)
+        try:
+            return real_houses(jd, lat, lon, house_system)
+        except swe.Error:
+            if house_system == b"P":
+                reads["placidus_failed"].append(jd)
+            raise
+
+    def spy_lagna(jd, lat, lon):
+        in_scan_lagna[0] = True
+        try:
+            result = real_lagna(jd, lat, lon)
+        finally:
+            in_scan_lagna[0] = False
+        reads["scan"].append((jd, result))
+        return result
+
+    monkeypatch.setattr(utils, "sidereal_houses", spy_houses)
+    monkeypatch.setattr(ls, "compute_lagna_at_jd", spy_lagna)
+
+    def scan(lat: float) -> dict:
+        reads.update(scan=[], other=[], placidus_failed=[])
+        return ls.scan_lagna_shuddhi(lat, POLAR_SLIVER_LON, 0.0, None, None,
+                                     POLAR_SLIVER_DAY, POLAR_SLIVER_DAY)
+
+    scan(POLAR_SLIVER_SAFE_LAT)
+    assert not reads["placidus_failed"]
+    t_star = max((jd for jd, _ in reads["scan"]), key=_true_obliquity)
+    assert _true_obliquity(t_star) > max(map(_true_obliquity, reads["other"]))
+
+    # The first latitude at which Placidus is undefined at that minute.
+    lat = 90.0 - _true_obliquity(t_star)
+    for _ in range(1000):
+        try:
+            real_houses(t_star, lat, POLAR_SLIVER_LON, b"P")
+        except swe.Error:
+            break
+        lat = math.nextafter(lat, 90.0)
+    else:
+        pytest.fail("no latitude near the polar circle failed Placidus")
+
+    out = scan(lat)
+    assert out["best_instant"]
+    assert reads["placidus_failed"] == [t_star]
+    (sign, lord, asc), = [r for jd, r in reads["scan"] if jd == t_star]
+    want = ref.sidereal_ascendant_equal_house(t_star, lat, POLAR_SLIVER_LON)
+    assert asc == pytest.approx(want, abs=1e-9)
+    assert sign == utils.SIGNS[int(want // 30)]
+    assert lord == utils.get_sign_lord(sign)
