@@ -376,8 +376,9 @@ def compute_lagna_at_jd(jd: float, lat: float, lon: float) -> tuple[str, str, fl
     the frame every graha is served in (``Chart._compute``), with the same
     equal-house fallback where Placidus is undefined. It used to be the
     tropical ascendant less the mean ayanamsa, which keeps the nutation in
-    longitude in (9.7-17.0 arcsec measured over 2026-27): about one second of
-    time at every sign entry in which a scored instant named the new sign
+    longitude in (5.4 to 14.8 arcsec over 2026-27, measured every 6 h at
+    three sites on the Swiss data; up to about 19 arcsec of either sign in
+    other years): about one second of time at every sign entry in which a scored instant named the new sign
     while its panchaka -- cut from the chart's ascendant -- read the old one,
     and the chart at the same instant showed the old one too. One instant,
     one ascendant, wherever it is read.

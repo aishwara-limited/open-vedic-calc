@@ -114,19 +114,24 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   instant's `lagna_sign`, `lagna_lord` and event navamsa from the **chart's**
   ascendant — the sidereal house call `/v1/chart` uses — instead of the
   tropical ascendant less the mean ayanamsa, which kept the nutation in
-  longitude in (9.7–17.0″ over 2026–27). The engine now has one ascendant
-  convention: every ascendant it computes (the chart, shadbala, the scans and
-  the panchaka segments) comes from the same sidereal house call, so an
-  instant's lagna, its panchaka and the chart
-  for the same instant always agree. The two ascendants differ by the
+  longitude in (5.4 to 14.8 arcsec over 2026-27, measured every 6 h at three
+  sites on the Swiss data; up to about 19 arcsec of either sign in other
+  years). The engine now has one ascendant convention: every ascendant it
+  computes (the chart, shadbala, the scans and the panchaka segments) comes
+  from the same sidereal house call, so an instant's lagna, its panchaka and
+  the chart for the same instant always agree. The two ascendants differ by the
   nutation in longitude, so a scored instant can change only within about a
   second of a lagna sign entry or of an event-navamsa (3°20′) boundary.
   Measured over 60 days at five sites, solo and family scans (784,557 scored
   instants): 493 instants moved, every one within 1.2 s of such a boundary.
   **Served results can move with them.** A served best instant, top sample,
   alternative or window edge that sat on such a minute can now come one
-  minute later, or give way to another candidate. At 0° N 75° W, for
-  example, the 2026-12-01 marriage and travel scans served 02:49 as lagna
+  minute later or one minute earlier, depending on the sign of the nutation
+  in longitude: later while it is positive, as it is through 2033, and
+  earlier while it is negative, from mid-2034 to late 2043 (measured: it
+  first turns negative between April and August 2034, and positive again
+  between July and November 2043). Or the move can give way to another
+  candidate. At 0° N 75° W, for example, the 2026-12-01 marriage and travel scans served 02:49 as lagna
   Libra; the chart at 02:49 is Virgo, and both scans now serve 02:50, Libra,
   as the chart does. The 2027-01-16 business scan there moved from 02:41 to
   02:42: at 02:41 the old ascendant put the event navamsa in Scorpio, while
