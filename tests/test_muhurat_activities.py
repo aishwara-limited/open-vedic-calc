@@ -22,6 +22,7 @@ from jhora.panchanga import drik
 from bphs_core import lagna_shuddhi as ls
 from bphs_core import muhurat
 from tests import _panchanga_reference as ref
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 _DELHI = drik.Place("Delhi", 28.6, 77.2, 5.5)
 # A benign instant well clear of any inauspicious window in the synthetic days.
@@ -46,6 +47,7 @@ def _day(**over) -> dict:
         },
         "is_eclipse_day": False,
         "is_adhik_maasa": False,
+        "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
     }
     d.update(over)
     return d

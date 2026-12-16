@@ -21,7 +21,7 @@ from typing import Literal
 import swisseph as swe
 from jhora.panchanga import drik
 
-from . import event_clock, utils
+from . import event_clock, panchaka, utils
 from .muhurat import (
     _TARA_BALA_LEVELS,
     VARJYAM_HOURS_KEY,
@@ -417,6 +417,16 @@ def _score_instant(
     # vv. 64-69). Computed first so every sample -- vetoed or not -- reports the
     # limbs of its own instant. No exception guard: see panchanga_at_instant.
     limbs = panchanga_at_instant(jd)
+    # The panchaka IN FORCE AT THIS INSTANT: read from the panchaka segments
+    # by full Julian Day, so the vaara is the one whose sunrise-to-sunrise
+    # span holds the instant, whichever served day the scan located it in.
+    # RAISES (limb "panchaka") when no segment holds it -- an uncovered
+    # instant is never scored as free. Recorded only: it is neither a hard
+    # exclude nor a scoring weight (see bphs_core/panchaka.py).
+    panchaka_now = panchaka.segment_at(
+        day_data.get("panchaka_segments"), jd,
+        date.fromisoformat(day_data["date"]),
+    )
 
     inauspicious = day_data.get("inauspicious_periods", [])
     in_rahu = any(
@@ -454,6 +464,7 @@ def _score_instant(
         "malefics_in_lagna": 0,
         "tithi": limbs.tithi,
         "yoga": limbs.yoga,
+        "panchaka": panchaka_now,
         "panchanga_suitable": True,
         # Defaults for an instant hard-excluded BEFORE balam is computed — its
         # score is already 0.0/Avoid, so 'NoBirthData' (the no-penalty sentinel)
@@ -865,7 +876,17 @@ class _ScanDays:
                             "start": _ext_hhmm(s - midnight),
                             "end": _ext_hhmm(e - midnight),
                         })
-        view = {**self._days[d], **lists, "date": d.isoformat()}
+        # The panchaka segments of every day computed around this vaara, in
+        # time order: the scorer reads the segment holding an instant by full
+        # Julian Day, and an instant the scan places in this vaara from the
+        # served (minute-truncated) sunrise can lie up to a minute before the
+        # exact sunrise -- in the previous vaara's last segment.
+        segments = [
+            seg for f in (d + timedelta(days=k) for k in range(-2, 3))
+            if f in self._days for seg in self._days[f]["panchaka_segments"]
+        ]
+        view = {**self._days[d], **lists, "date": d.isoformat(),
+                "panchaka_segments": segments}
         after_midnight = {
             **view,
             "is_eclipse_day": self._days[nxt].get("is_eclipse_day"),
@@ -1310,6 +1331,7 @@ def scan_lagna_shuddhi(
             "chandra_bala": detail["chandra_bala"],
             "tithi": detail["tithi"],
             "yoga": detail["yoga"],
+            "panchaka": detail["panchaka"],
             "panchanga_suitable": detail["panchanga_suitable"],
             # Carried so the clearance prose can report an unverifiable
             # absolute-veto day (hard-gate degraded) instead of falsely
@@ -1355,6 +1377,7 @@ def scan_lagna_shuddhi(
         "score_100": a["score_100"],
         "band": a["band"],
         "window": _tolerance_window(a, all_samples, "Alternative window", "score"),
+        "panchaka": a["panchaka"],
     } for a in alt_recs]
 
     return {
@@ -1543,6 +1566,7 @@ def scan_family_lagna_shuddhi(
                 "chandra_bala": detail["chandra_bala"],
                 "tithi": detail["tithi"],
                 "yoga": detail["yoga"],
+                "panchaka": detail["panchaka"],
                 "panchanga_suitable": detail["panchanga_suitable"],
                 # See scan_lagna_shuddhi: carried for the clearance prose.
                 "hard_gate_failed": bool(dd.get("hard_gate_failed")),
@@ -1675,6 +1699,11 @@ def scan_family_lagna_shuddhi(
         "score_100": round(a["min_score"] * 100),
         "band": _family_band(a["min_score"], consensus_quality, a["per_member"]),
         "window": None,
+        # Each member's own panchaka at the joint instant: the lagna, and so
+        # the panchaka, belongs to that member's place.
+        "member_panchaka": [
+            {"name": md["name"], "panchaka": md["panchaka"]} for md in a["per_member"]
+        ],
     } for a in alt_recs]
 
     return {

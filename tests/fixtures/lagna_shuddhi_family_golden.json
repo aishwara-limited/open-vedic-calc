@@ -3,6 +3,25 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 05:00",
+      "member_panchaka": [
+        {
+          "name": "sample_a",
+          "panchaka": {
+            "is_free": false,
+            "name": "Roga",
+            "remainder": 8
+          }
+        },
+        {
+          "name": "sample_b",
+          "panchaka": {
+            "is_free": false,
+            "name": "Roga",
+            "remainder": 8
+          }
+        }
+      ],
+      "panchaka": null,
       "score": 0.59,
       "score_100": 59,
       "window": null
@@ -10,6 +29,25 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 12:00",
+      "member_panchaka": [
+        {
+          "name": "sample_a",
+          "panchaka": {
+            "is_free": true,
+            "name": "Shubha",
+            "remainder": 5
+          }
+        },
+        {
+          "name": "sample_b",
+          "panchaka": {
+            "is_free": true,
+            "name": "Shubha",
+            "remainder": 5
+          }
+        }
+      ],
+      "panchaka": null,
       "score": 0.43,
       "score_100": 43,
       "window": null
@@ -17,6 +55,25 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 00:00",
+      "member_panchaka": [
+        {
+          "name": "sample_a",
+          "panchaka": {
+            "is_free": false,
+            "name": "Roga",
+            "remainder": 8
+          }
+        },
+        {
+          "name": "sample_b",
+          "panchaka": {
+            "is_free": false,
+            "name": "Roga",
+            "remainder": 8
+          }
+        }
+      ],
+      "panchaka": null,
       "score": 0.39,
       "score_100": 39,
       "window": null
@@ -24,6 +81,25 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 21:00",
+      "member_panchaka": [
+        {
+          "name": "sample_a",
+          "panchaka": {
+            "is_free": true,
+            "name": "Shubha",
+            "remainder": 0
+          }
+        },
+        {
+          "name": "sample_b",
+          "panchaka": {
+            "is_free": true,
+            "name": "Shubha",
+            "remainder": 0
+          }
+        }
+      ],
+      "panchaka": null,
       "score": 0.39,
       "score_100": 39,
       "window": null
@@ -31,6 +107,25 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 11:00",
+      "member_panchaka": [
+        {
+          "name": "sample_a",
+          "panchaka": {
+            "is_free": false,
+            "name": "Raja",
+            "remainder": 4
+          }
+        },
+        {
+          "name": "sample_b",
+          "panchaka": {
+            "is_free": false,
+            "name": "Raja",
+            "remainder": 4
+          }
+        }
+      ],
+      "panchaka": null,
       "score": 0.37,
       "score_100": 37,
       "window": null
@@ -106,6 +201,11 @@
       "lagna_lord_house": 1,
       "lagna_sign": "Aries",
       "name": "sample_a",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 7
+      },
       "panchanga_suitable": true,
       "score": 0.73,
       "score_100": 73,
@@ -175,6 +275,11 @@
       "lagna_lord_house": 1,
       "lagna_sign": "Aries",
       "name": "sample_b",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 7
+      },
       "panchanga_suitable": true,
       "score": 0.61,
       "score_100": 61,

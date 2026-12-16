@@ -91,6 +91,19 @@ MAX_EPHEMERIS_DATE = date(2400, 1, 9)
 # Amrita Gadiya are solved by bisection (bphs_core.muhurat._solve_crossing),
 # measured reaching -1.283 d / +2.2 d -- inside the rows above.
 #
+# drik.panchaka_rahitha is no longer called either (since the panchaka limb
+# became per-instant segments, bphs_core/panchaka.py). Re-measured on base
+# c58b160 with spies on BOTH swe.calc_ut and swe.houses_ex (432 probes: lat
+# -60/0/60 x 6 timezone corners x 24 dates), it read calc_ut from -1.799 d to
+# +2.385 d and houses_ex from -131.581 d to +1.999 d: its rising-sign search
+# walked back up to ~4.4 months. That reach was invisible to a calc_ut spy, and
+# it never bore on the bound -- an ascendant reads no ephemeris data file, so
+# a house call is not answered from the fallback at any date. The segments that
+# replace it read only inside the Vedic day: over 792 probes (lat -60/0/60 x 6
+# timezone corners x 44 dates, 1800-01-02 and 2399-12-01 among them) both spies
+# stayed within -0.381 d / +1.885 d, inside the tithi/karana row above. Neither
+# MIN_SCANNED_DATE nor MAX_SCANNED_DATE moves: both are set by lunar_month.
+#
 # Re-measured at the edges, driving compute_muhurat_for_day whole across 8
 # timezone corners, the forward ceiling holds: +31.835 d over scanned days
 # 1800-01-02..1806-07-30, and +31.815 d over 2398-12-01..2399-12-01. The forward
@@ -823,14 +836,13 @@ class EventPlaceFields(BaseModel):
     sunrise/sunset day frame and a complete twelve-sign rising table, which
     exists only strictly equatorward of the polar circles
     (``|latitude| < 90 - true obliquity`` across the civil/Vedic day, ~66.56 deg
-    in 2026). That bound is a necessary condition rather than a sufficiency
-    guarantee: dates reaching the polar circle fail closed with HTTP 422
+    in 2026). Dates reaching the polar circle fail closed with HTTP 422
     ``muhurat_limb_error`` (``limb="sunrise"``/``"sunset"`` on polar day/night
     dates, or ``limb="panchaka"`` naming the polar-circle rising-sign edge on
-    dates with a real sunrise/sunset), and a narrow sub-circle band just
-    equatorward of the polar circle can also fail closed with HTTP 422
-    ``muhurat_limb_error`` (``limb="panchaka"``) in the upstream rising-sign
-    boundary solver.
+    dates with a real sunrise/sunset). Equatorward of it the panchaka segments
+    read the ascendant only inside the Vedic day, so the sub-circle band where
+    the library's backward rising-sign search used to fail (66.56 deg on
+    2026-03-20) is served.
     """
     event_latitude: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
     event_longitude: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
@@ -880,12 +892,51 @@ class TimeWindow(BaseModel):
     label: str | None = None
 
 
+class PanchakaAtInstant(BaseModel):
+    """Panchaka-rahita at one instant (bphs_core/panchaka.py).
+
+    ``remainder`` is (tithi 1-30 + vaara 1-7 from Sunday, sunrise to sunrise
+    + nakshatra 1-27 + lagna 1-12) mod 9, every limb taken at the instant.
+    1 Mrityu, 2 Agni, 4 Raja, 6 Chora and 8 Roga are panchakas; 0, 3, 5 and 7
+    are free ("Shubha"). ``is_free`` follows from the remainder alone; the
+    remainder-to-name mapping is the commonly published one and differs
+    between sources, the free and not-free sets do not. Recorded as a factor:
+    it is not a veto and carries no scoring weight.
+    """
+    remainder: int = Field(ge=0, le=8)
+    name: Literal["Mrityu", "Agni", "Raja", "Chora", "Roga", "Shubha"]
+    is_free: bool
+
+
+class PanchakaSegment(PanchakaAtInstant):
+    """One stretch of a Vedic day with a single panchaka remainder.
+
+    ``[start_jd, end_jd)`` in UTC Julian Days. A day's segments tile its Vedic
+    day exactly, from sunrise to the next sunrise, and change at every lagna,
+    tithi and nakshatra boundary that changes the remainder.
+    """
+    start_jd: float
+    end_jd: float
+
+
+class MemberPanchaka(BaseModel):
+    """One family member's panchaka at a joint instant (the lagna, and so the
+    panchaka, belongs to that member's place)."""
+    name: str
+    panchaka: PanchakaAtInstant
+
+
 class LagnaShuddhiAlternative(BaseModel):
     instant: str                         # "YYYY-MM-DD HH:MM"
     score: float
     score_100: int
     band: Literal["Excellent", "Good", "Fair", "Avoid"]
     window: TimeWindow | None = None     # present for solo; None for family
+    # The panchaka at this instant: set by the solo scan.
+    panchaka: PanchakaAtInstant | None = None
+    # Each member's panchaka at this instant, in member order: set by the
+    # family scan, where the lagna differs by member.
+    member_panchaka: list[MemberPanchaka] | None = None
 
 
 class PanchangaInfo(BaseModel):
@@ -926,20 +977,24 @@ class DayMuhurat(BaseModel):
     chogadiya: list[TimeWindow]
     inauspicious_periods: list[TimeWindow]
     amrita_periods: list[TimeWindow]
-    # The three veto flags below stay nullable on the wire, but are always
+    # Panchaka-rahita across the Vedic day: segments tiling sunrise to the next
+    # sunrise, cut wherever the remainder changes. Panchaka belongs to the
+    # INSTANT, so there is no day-level verdict (the ``panchaka_free`` bool
+    # this replaced was one reading at local noon). At or beyond the polar
+    # circles (|latitude| >= 90 - true obliquity) the rising-sign sequence the
+    # segments are cut from does not exist, so the day frame raises
+    # ``MuhurtaLimbError(limb="panchaka")`` up front with a named polar-circle
+    # message; any other failure to compute the segments raises too.
+    panchaka_segments: list[PanchakaSegment]
+    personal_balam: PersonalBalam | None = None
+    all_muhurtas: list[TimeWindow]
+    # The two veto flags below stay nullable on the wire, but are always
     # answered by this service: since the failure-mode decision of 2026-08-17 an
     # unverifiable veto raises rather than resolving to null (a null that the
     # consumer must remember to read as 'veto' is the same silent-drop shape as
-    # an omitted window). At or beyond the polar circles
-    # (|latitude| >= 90 - true obliquity), the twelve-sign rising table behind
-    # ``panchaka_free`` does not exist, so the day frame raises
-    # ``MuhurtaLimbError(limb="panchaka")`` up front with a named polar-circle
-    # message. ``None`` remains legal so a payload from any other producer still
-    # parses, and the consumer-side fail-closed gate that treats it as a veto is
-    # unchanged.
-    panchaka_free: bool | None = None
-    personal_balam: PersonalBalam | None = None
-    all_muhurtas: list[TimeWindow]
+    # an omitted window). ``None`` remains legal so a payload from any other
+    # producer still parses, and the consumer-side fail-closed gate that treats
+    # it as a veto is unchanged.
     is_eclipse_day: bool | None = None
     is_adhik_maasa: bool | None = None
     # True when the absolute-veto (Rahu/Yama/Gulika) computation failed → every
@@ -1007,6 +1062,10 @@ class LagnaShuddhiSample(BaseModel):
     chandra_bala: str = "Neutral"
     tithi: str | None = None
     yoga: str | None = None
+    # Panchaka-rahita at this instant: always served by this service, a factor
+    # and not a veto. Defaulted, like the factors above, so an older payload
+    # still parses.
+    panchaka: PanchakaAtInstant | None = None
     panchanga_suitable: bool = True
     # True when the day's absolute-veto (Rahu/Yama/Gulika) computation failed —
     # carried for the clearance prose (reported as 'could not be computed').

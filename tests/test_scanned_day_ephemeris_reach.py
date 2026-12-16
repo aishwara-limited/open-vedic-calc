@@ -28,6 +28,14 @@ behind Varjyam and Amrita Gadiya are solved by bisection
 -1.283 d / +2.2 d over latitudes -66..66 x four timezone corners x 13 dates --
 inside the rows above. The forward ceiling is still ``lunar_month``'s.
 
+``drik.panchaka_rahitha`` is no longer called either: the panchaka limb is cut
+into per-instant segments in ``bphs_core.panchaka``, which read ``swe.calc_ut``
+and ``swe.houses_ex`` only inside the Vedic day (re-measured over 792 probes:
+-0.381 d / +1.885 d). The library function's own rising-sign search had reached
+back as far as -131.581 d through ``swe.houses_ex`` (measured on base c58b160),
+which a ``calc_ut`` spy cannot see; an ascendant reads no data file, so that
+reach never touched the bound. See the note in ``app/schemas.py``.
+
 Re-measured at the LOW edge (scanned days 1800-01-02..1806-07-30, 8 timezone
 corners), driving ``compute_muhurat_for_day`` whole, the forward ceiling is
 unchanged: **+31.835 d**, at 1800-01-25 and again at 1804-02-11. The forward

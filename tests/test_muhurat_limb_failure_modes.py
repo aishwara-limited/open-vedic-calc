@@ -48,7 +48,7 @@ import pytest
 import swisseph as swe
 
 from bphs_core import muhurat as m
-from bphs_core import utils
+from bphs_core import panchaka, utils
 
 PLACE = utils.make_place("Sample City", 7.0, 80.0, 5.5)
 TARGET = dt.date(2026, 5, 26)
@@ -156,7 +156,6 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
     "gulikai_kaalam": (RAISE, "gulikai_kaalam"),
     # --- per-activity vetoes: a dropped window silently clears the veto ---
     "durmuhurtam": (RAISE, "durmuhurtam"),
-    "panchaka_rahitha": (RAISE, "panchaka"),
     "next_solar_eclipse": (RAISE, "eclipse"),
     "next_lunar_eclipse": (RAISE, "eclipse"),
     "lunar_month": (RAISE, "adhik_maasa"),
@@ -167,7 +166,10 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
 }
 
 # The limbs this module SOLVES from the ephemeris rather than reading from
-# ``drik`` (so the AST sweep above cannot see them). ``compute_muhurat_for_day``
+# ``drik`` (so the AST sweep above cannot see them). The panchaka segments are
+# one of them too, solved in bphs_core/panchaka.py: their failure RAISES with
+# limb "panchaka", pinned in tests/test_panchaka.py and in
+# ``TestUnverifiableVetoesRaise`` below. ``compute_muhurat_for_day``
 # calls ``_limb_end_hours`` once per panchanga end time, in this order, and
 # ``_nakshatra_spans_for_day`` (via ``nakshatra_span``) for the Vedic day's
 # Varjyam and Amrita windows.
@@ -218,7 +220,9 @@ class TestEveryDrikLimbIsClassified:
         empty discovery.
         """
         used = _drik_attrs_used() - NON_LIMB_DRIK_ATTRS
-        assert len(used) >= 20, f"AST discovery found only {len(used)} limbs"
+        # 19 since the panchaka limb stopped calling drik.panchaka_rahitha
+        # (it is solved in bphs_core/panchaka.py now).
+        assert len(used) >= 19, f"AST discovery found only {len(used)} limbs"
         assert used == set(LIMB_CLASSIFICATION), (
             f"unclassified: {used - set(LIMB_CLASSIFICATION)}; "
             f"stale: {set(LIMB_CLASSIFICATION) - used}"
@@ -487,8 +491,9 @@ class TestDegradedFlagIsDerived:
 # ---------------------------------------------------------------------------
 
 class TestUnverifiableVetoesRaise:
-    """``is_eclipse_day`` / ``is_adhik_maasa`` / ``panchaka_free`` used to carry
-    ``None`` for 'could not be computed'. Downstream, ``None`` vetoes — which
+    """``is_eclipse_day`` / ``is_adhik_maasa`` (and the ``panchaka_free`` flag
+    since replaced by per-instant panchaka segments) used to carry ``None`` for
+    'could not be computed'. Downstream, ``None`` vetoes — which
     means an unverifiable limb silently DELETED candidate days from the scan
     while the response looked well formed. The flags stay nullable on the wire
     (the consumer-side fail-closed guard is still the right behaviour for a
@@ -508,16 +513,29 @@ class TestUnverifiableVetoesRaise:
         assert exc.value.limb == "adhik_maasa"
 
     def test_panchaka_failure_raises(self, monkeypatch):
-        _patch_first_failure(monkeypatch, "panchaka_rahitha")
+        """The panchaka segments read the lagna through utils.sidereal_houses;
+        a failure there (after the polar probe has passed) raises the limb."""
+        real = utils.sidereal_houses
+        calls = {"n": 0}
+
+        def fail_after_the_polar_probe(*a, **k):
+            calls["n"] += 1
+            if calls["n"] > len(m._RISING_SIGN_PROBE_FRACTIONS):
+                raise RuntimeError("ephemeris unavailable")
+            return real(*a, **k)
+
+        monkeypatch.setattr(utils, "sidereal_houses", fail_after_the_polar_probe)
         with pytest.raises(m.MuhurtaLimbError) as exc:
             m.compute_muhurat_for_day(PLACE, TARGET)
         assert exc.value.limb == "panchaka"
+        assert isinstance(exc.value.__cause__, RuntimeError)
 
     def test_clean_day_resolves_every_veto_to_a_bool(self):
         out = m.compute_muhurat_for_day(PLACE, TARGET)
         assert out["is_eclipse_day"] in (True, False)
         assert out["is_adhik_maasa"] in (True, False)
-        assert out["panchaka_free"] in (True, False)
+        assert "panchaka_free" not in out
+        assert out["panchaka_segments"]
 
 
 # ---------------------------------------------------------------------------
@@ -662,17 +680,18 @@ class TestEventHoursValidator:
 # +66.8 and -66.8 and 40-step bisections across 1800..2399):
 #   python -u .claude/tmp/polar_sweep.py
 #
-# Classical rising-sign times (Surya Siddhanta III.42-45:
-# sin(cara) = tan(delta) * tan(phi)) exist for the whole ecliptic
+# Classical rising-sign times (Surya Siddhanta III.41-45, corrected by the
+# ascensional difference of II.61-62, sin(cara) = tan(delta) * tan(phi); verse
+# numbers not checked against a printed edition) exist for the whole ecliptic
 # (|delta| <= eps) iff |phi| < 90 - eps. At and beyond the true polar circle
 # (66.532689 deg on 1800-01-02, 66.561592 deg on 2026-03-20, 66.611196 deg on
 # 2399-12-01), a cap of the ecliptic never sets and the opposite cap never
 # rises: the eastern horizon no longer traverses all twelve signs in order, so
-# the rising-sign table behind drik.panchaka_rahitha (udhaya_lagna_muhurtha)
-# does not exist. On days outside the solstice polar-day/night windows (332 of
-# 365 days at +-66.8 in 2026), sunrise and sunset exist and the day frame used
-# to run every limb before failing late at drik.panchaka_rahitha with an opaque
-# swisseph.Error from drik.ascendant's Placidus call.
+# the rising-sign sequence the panchaka segments are cut from does not exist.
+# On days outside the solstice polar-day/night windows (332 of 365 days at
+# +-66.8 in 2026), sunrise and sunset exist and the day frame used to run every
+# limb before failing late in the panchaka limb with an opaque swisseph.Error
+# from the Placidus ascendant.
 _POLAR_EDGE_TABLE: tuple[tuple[float, dt.date, str], ...] = (
     # Equatorward of the polar circle (both hemispheres + equator): served.
     (0.0, dt.date(2026, 3, 20), "ok"),
@@ -736,22 +755,29 @@ _NUTATION_CROSSING_CASES: tuple[tuple[str, float, dt.date], ...] = (
     ("midday_peak_south", -66.5616605, dt.date(2026, 3, 25)),
 )
 
-# Canonical JSON SHA-256 of the served DayMuhurat payload (all wire keys,
-# excluding the internal VARJYAM_HOURS_KEY) captured on untouched base 27dfd08
-# and verified byte-identical under both Swiss data files and Moshier fallback.
+# Canonical JSON SHA-256 of the served DayMuhurat payload, excluding the
+# internal VARJYAM_HOURS_KEY and the panchaka keys (_PANCHAKA_WIRE_KEYS).
+# Originally captured over every wire key on untouched base 27dfd08 and
+# verified byte-identical under both Swiss data files and Moshier fallback.
+# Re-captured without the panchaka keys on base c58b160 when the day-level
+# ``panchaka_free`` bool was replaced by ``panchaka_segments``: the full-wire
+# hashes there still equalled the 27dfd08 ones, and the hashes below are the
+# same payload minus ``panchaka_free`` -- so every OTHER served field is pinned
+# unchanged across that replacement.
+_PANCHAKA_WIRE_KEYS = frozenset({"panchaka_free", "panchaka_segments"})
 _BASE_WIRE_SHA256: dict[tuple[float, float, float, dt.date], str] = {
     (60.0, 15.0, 1.0, dt.date(2026, 3, 20)): (
-        "099b8641eba9c24d6d2ce20b0d511cd7b090a6394dfe8821b7c4f261a4b13fa3"
+        "9f0ad2809b205753b6508ae21571ed8234214e8b07143432d09be9649a366ab7"
     ),
     (0.0, 0.0, 0.0, dt.date(2026, 3, 20)): (
-        "880e26748a372fda0e81613381dfdc43b1cd8e12f05fe4733b18229988ab7247"
+        "5b1cd6a6c275b6ed69d3978a10874bf5287ac59cd4271a9850a936379ca6d150"
     ),
 }
 
 
 class TestPolarCircleRisingSignEdge:
     """At and beyond the polar circle (``|lat| >= 90 - true_obliquity``), the
-    rising-sign table behind the panchaka-rahita veto does not exist.
+    rising-sign sequence behind the panchaka-rahita segments does not exist.
 
     Detection runs up front in the day frame (immediately after sunrise/sunset)
     from the engine's own geometry (``utils.sidereal_houses(..., b"P")``) —
@@ -765,7 +791,7 @@ class TestPolarCircleRisingSignEdge:
         place = utils.make_place(f"Edge_{lat}", lat, 15.0, 1.0)
         if expected == "ok":
             out = m.compute_muhurat_for_day(place, target_date)
-            assert out["panchaka_free"] in (True, False)
+            assert out["panchaka_segments"]
             assert out["degraded"] is False
         elif expected == "sunrise":
             with pytest.raises(m.MuhurtaLimbError) as exc:
@@ -862,7 +888,6 @@ class TestPolarCircleRisingSignEdge:
             "karana",
             "gauri_choghadiya",
             "raahu_kaalam",
-            "panchaka_rahitha",
             "lunar_month",
             "next_solar_eclipse",
         ):
@@ -871,6 +896,12 @@ class TestPolarCircleRisingSignEdge:
                 raise AssertionError(f"expensive limb {_name} ran past polar guard")
 
             monkeypatch.setattr(m.drik, attr, _forbid)
+
+        def _forbid_panchaka(*_a, **_k):
+            called.append("panchaka_segments")
+            raise AssertionError("expensive limb panchaka_segments ran past polar guard")
+
+        monkeypatch.setattr(panchaka, "segments_between", _forbid_panchaka)
 
         place = utils.make_place(case_id, lat, 15.0, 1.0)
         with caplog.at_level(logging.ERROR, logger="bphs_core.muhurat"):
@@ -898,7 +929,7 @@ class TestPolarCircleRisingSignEdge:
     def test_nutation_crossings_unpatched_end_to_end(self, lat, target_date):
         """Unpatched end-to-end check on morning, evening, and mid-day-peak
         nutation crossings: must raise the named polar-circle rising-sign edge
-        rather than failing late in ``drik.panchaka_rahitha`` with the generic
+        rather than failing late in the panchaka segments with the generic
         hint."""
         place = utils.make_place("NutationUnpatched", lat, 15.0, 1.0)
         with pytest.raises(m.MuhurtaLimbError) as exc:
@@ -917,14 +948,13 @@ class TestPolarCircleRisingSignEdge:
     ):
         """Once sunrise/sunset pass at a polar-circle latitude, the guard must
         stop immediately — zero calls to tithi, karana, chogadiya, Rahu Kala,
-        panchaka_rahitha, eclipse or Adhika Maasa — and log its named event."""
+        the panchaka segments, eclipse or Adhika Maasa — and log its named event."""
         called: list[str] = []
         for attr in (
             "tithi",
             "karana",
             "gauri_choghadiya",
             "raahu_kaalam",
-            "panchaka_rahitha",
             "lunar_month",
             "next_solar_eclipse",
         ):
@@ -933,6 +963,12 @@ class TestPolarCircleRisingSignEdge:
                 raise AssertionError(f"expensive limb {_name} ran past polar guard")
 
             monkeypatch.setattr(m.drik, attr, _forbid)
+
+        def _forbid_panchaka(*_a, **_k):
+            called.append("panchaka_segments")
+            raise AssertionError("expensive limb panchaka_segments ran past polar guard")
+
+        monkeypatch.setattr(panchaka, "segments_between", _forbid_panchaka)
 
         place = utils.make_place("PolarEarly", lat, 15.0, 1.0)
         with caplog.at_level(logging.ERROR, logger="bphs_core.muhurat"):
@@ -976,7 +1012,11 @@ class TestPolarCircleRisingSignEdge:
         ]
 
         m.compute_muhurat_for_day(place, target)
-        assert seen_jds == expected
+        # The probe's five calls come first; the panchaka segments then read
+        # the ascendant through the same helper, only inside the Vedic day.
+        assert seen_jds[:5] == expected
+        assert all(jd_rise_utc <= jd <= jd_next_rise_utc for jd in seen_jds[5:])
+        assert len(seen_jds) > 5
 
     def test_unexpected_house_error_is_not_mislabelled_as_polar_circle(self, monkeypatch):
         """A non-``swisseph.Error`` raised by ``utils.sidereal_houses`` must not
@@ -999,7 +1039,10 @@ class TestPolarCircleRisingSignEdge:
         same served wire payload byte-for-byte as the untouched base capture."""
         place = utils.make_place("Served", lat, lon, tz)
         out = m.compute_muhurat_for_day(place, target_date)
-        wire = {k: v for k, v in out.items() if k != m.VARJYAM_HOURS_KEY}
+        wire = {
+            k: v for k, v in out.items()
+            if k != m.VARJYAM_HOURS_KEY and k not in _PANCHAKA_WIRE_KEYS
+        }
         raw = json.dumps(wire, sort_keys=True, separators=(",", ":")).encode("utf-8")
         assert hashlib.sha256(raw).hexdigest() == _BASE_WIRE_SHA256[(lat, lon, tz, target_date)]
 
@@ -1013,13 +1056,16 @@ class TestPolarCircleRisingSignEdge:
     def test_monkeypatched_library_failure_at_normal_latitude_keeps_generic_error(
         self, monkeypatch, place, target_date
     ):
-        """At a latitude inside the polar circle, a library failure inside
-        ``drik.panchaka_rahitha`` still surfaces the generic panchaka error,
-        not the polar-circle message."""
-        _patch_first_failure(monkeypatch, "panchaka_rahitha")
+        """At a latitude inside the polar circle, a failure inside the panchaka
+        segments still surfaces the generic panchaka error, not the
+        polar-circle message."""
+        def _boom(*_a, **_k):
+            raise RuntimeError("ephemeris unavailable")
+
+        monkeypatch.setattr(panchaka, "_limb_key", _boom)
         with pytest.raises(m.MuhurtaLimbError) as exc:
             m.compute_muhurat_for_day(place, target_date)
         assert exc.value.limb == "panchaka"
-        assert exc.value.hint == "the panchaka-rahita veto could not be computed"
+        assert exc.value.hint == panchaka._HINT
         assert "polar circle" not in str(exc.value).lower()
         assert isinstance(exc.value.__cause__, RuntimeError)

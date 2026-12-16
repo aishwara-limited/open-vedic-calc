@@ -41,6 +41,7 @@ from jhora import (
 
 from bphs_core import muhurat as m
 from bphs_core import utils
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 PLACE = utils.make_place("Sample City", 7.0, 80.0, 5.5)
 TARGET = date(2026, 5, 26)
@@ -432,39 +433,6 @@ class TestAmritaFollowsTheVarjyamSpan:
         out = m.compute_muhurat_for_day(PLACE, TARGET)
         assert [w["label"] for w in out["amrita_periods"]] == ["Amrita Gadiya"]
         assert "amrita_periods" not in out["degraded_limbs"]
-
-
-class TestPanchakaFallback:
-    def test_panchaka_failure_raises(self, monkeypatch):
-        """A failed panchaka computation fails closed by RAISING.
-
-        It used to serve ``panchaka_free: None`` and rely on the consumer to
-        read that null as a veto — but a veto flag that asks its reader to guess
-        is the same silent-drop shape as an omitted window, and nothing in this
-        service could tell whether the reader guessed right. Never a
-        falsely-clean default of True, then or now.
-        """
-        monkeypatch.setattr(m.drik, "panchaka_rahitha", _raise)
-        with pytest.raises(m.MuhurtaLimbError) as exc:
-            m.compute_muhurat_for_day(PLACE, TARGET)
-        assert exc.value.limb == "panchaka"
-
-    def test_panchaka_dosha_spanning_noon_marks_not_free(self, monkeypatch):
-        """A non-zero dosha window spanning local noon clears panchaka_free."""
-        monkeypatch.setattr(
-            m.drik, "panchaka_rahitha",
-            lambda *_a, **_k: [(3, 10.0, 14.0)],  # dosha 3, brackets 12:00
-        )
-        out = m.compute_muhurat_for_day(PLACE, TARGET)
-        assert out["panchaka_free"] is False
-
-    def test_panchaka_zero_dosha_keeps_free(self, monkeypatch):
-        monkeypatch.setattr(
-            m.drik, "panchaka_rahitha",
-            lambda *_a, **_k: [(0, 10.0, 14.0)],  # dosha 0 -> still free
-        )
-        out = m.compute_muhurat_for_day(PLACE, TARGET)
-        assert out["panchaka_free"] is True
 
 
 class TestPersonalBalamFallbacks:
@@ -941,6 +909,7 @@ class TestHardExcluded:
             ],
             "auspicious_muhurtas": [],
             "chogadiya": [],
+            "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
         }
         # Any minute of the day is inside Rahu Kala
         time_mins = 480  # 08:00
@@ -959,6 +928,7 @@ class TestHardExcluded:
             "inauspicious_periods": [],
             "auspicious_muhurtas": [],
             "chogadiya": [],
+            "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
         }
         time_mins = 480  # 08:00
         jd = ls._jd_for_local("2026-05-26", time_mins, 5.5)

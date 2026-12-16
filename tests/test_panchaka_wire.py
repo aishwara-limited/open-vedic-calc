@@ -49,12 +49,18 @@ DELHI_DAY = dt.date(2026, 12, 16)                        # a Wednesday: vaara 4
 
 # The published panchaka-rahita table for New Delhi, 2026-12-16 (sunrise to the
 # next sunrise; times IST on the vaara's extended clock, so 24:14 is 00:14 on
-# the 17th). Each row: (start, remainder, name). The first row starts at
-# sunrise and is checked against the engine's own sunrise rather than the
-# table's 07:07: the engine's day begins at the centre of the disc on the true
-# horizon (the declared, owner-ruled convention), about four minutes after a
-# refracted upper-limb sunrise. That is a day-frame convention, not a panchaka
-# difference, and it moves only the first and last row's outer edge.
+# the 17th). Each row: (start, remainder, name).
+#
+# The table's day runs 07:07 to 07:07. The engine's day begins at the centre of
+# the Sun's disc on the true horizon (the declared sunrise convention), at
+# 07:10:55 on the 16th and 07:11:31 on the 17th, so its Vedic day starts and
+# ends about four minutes later. That moves the outer edges only: the first
+# row starts at the engine's sunrise (checked against the independent sunrise
+# below), and the day gains one closing row the published table assigns to
+# the NEXT day. Dhanus rises at 07:12 on the 16th (row 2) and about 3.9
+# minutes earlier each day, so at about 07:08 on the 17th -- before the
+# engine's sunrise, still in Wednesday's vaara. There tithi 8 + vaara 4 +
+# nakshatra 25 + lagna 9 = 46, remainder 1: Mrityu.
 DELHI_TABLE = (
     (None, 7, "Shubha"),
     ("07:12", 8, "Roga"),
@@ -71,6 +77,7 @@ DELHI_TABLE = (
     ("24:14", 7, "Shubha"),
     ("26:30", 8, "Roga"),
     ("28:50", 0, "Shubha"),
+    ("31:08", 1, "Mrityu"),      # the closing row described above
 )
 BOUNDARY_TOLERANCE_MIN = 2.0
 
@@ -115,7 +122,8 @@ def test_the_day_serves_no_panchaka_free_bool():
 
 
 def test_new_delhi_segment_table_matches_the_published_table():
-    """T1: all 15 rows of the published table, boundaries within 2 minutes."""
+    """T1: all 15 rows of the published table (and the closing row the later
+    sunrise adds), boundaries within 2 minutes."""
     segments = _delhi_day()["panchaka_segments"]
     assert len(segments) == len(DELHI_TABLE), [
         (round(_vaara_minutes(s["start_jd"], DELHI_DAY, DELHI_TZ)), s["remainder"])

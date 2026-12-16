@@ -26,6 +26,7 @@ import pytest
 
 from bphs_core import event_clock, muhurat
 from bphs_core import lagna_shuddhi as ls
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 _CHALDEAN = ["Saturn", "Jupiter", "Mars", "Sun", "Venus", "Mercury", "Moon"]
 # 2026-12-06 is a Sunday; the next six dates run Monday .. Saturday.
@@ -190,6 +191,7 @@ def _stub_days(monkeypatch, eclipse_on: dt.date | None = None,
             "auspicious_muhurtas": nishita,
             "chogadiya": choga, "inauspicious_periods": [],
             "is_eclipse_day": d == eclipse_on, "is_adhik_maasa": d == adhik_on,
+            "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
             muhurat.VARJYAM_HOURS_KEY: ((14.0, 15.0),),
         }
     monkeypatch.setattr(ls, "compute_muhurat_for_day", fake)
@@ -380,6 +382,7 @@ def test_a_vaara_across_a_clock_change_is_read_on_its_own_dates_clock(monkeypatc
             "auspicious_muhurtas": [], "inauspicious_periods": [],
             "chogadiya": night if d == change - dt.timedelta(days=1) else [],
             "is_eclipse_day": False, "is_adhik_maasa": False,
+            "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
             muhurat.VARJYAM_HOURS_KEY: ((14.0, 15.0),),
         }
 

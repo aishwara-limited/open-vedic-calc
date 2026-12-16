@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from bphs_core import utils
 from bphs_core.chart import ChartSnapshot, PersonalData, PlanetData
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 client = TestClient(app, headers={"X-Calc-Service-Token": "test"})
 
@@ -367,6 +368,7 @@ def test_lagna_lord_dignity_reads_the_arc():
         "panchanga": {"tithi": "Shukla Panchami", "yogam": "Siddhi",
                       "karana": "Bava", "vaara": "Thursday"},
         "is_eclipse_day": False, "is_adhik_maasa": False,
+        "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
     }
     _, detail = ls._score_instant(jd, "Leo", "Sun", day, 720, "generic")
     assert detail["lagna_lord_dignity"] == "own sign"

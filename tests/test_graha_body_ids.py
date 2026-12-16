@@ -42,6 +42,7 @@ from bphs_core import transits as tr
 from bphs_core import utils
 from bphs_core.chart import ChartSnapshot, PersonalData, PlanetData
 from tests.conftest import *  # noqa: F401,F403 — env vars before app imports
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 # The instant used throughout: 2026-05-26 08:00 IST (the suite's standard
 # electional test instant). All positions below are runtime-computed at this JD.
@@ -105,6 +106,7 @@ def _base_day_data(**over):
                       "karana": "Bava", "vaara": "Tuesday"},
         "is_eclipse_day": False,
         "is_adhik_maasa": False,
+        "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
     }
     dd.update(over)
     return dd

@@ -16,9 +16,12 @@ Three things this file proves:
      corrected engine when the graha/swisseph body-id conflation fix
      legitimately moved the electional astrology (the old fixtures pinned
      lord houses and dignities computed from the wrong celestial bodies —
-     see tests/test_graha_body_ids.py). A future intentional astronomy
-     change re-records them again, in the same reviewed change, never
-     silently.
+     see tests/test_graha_body_ids.py). Re-recorded once more when every
+     scored instant gained its ``panchaka`` (and every family alternative its
+     ``member_panchaka``): that re-record was checked to be ADDITIVE only --
+     the new response with those two keys removed equalled the old fixture
+     exactly. A future intentional astronomy change re-records them again, in
+     the same reviewed change, never silently.
   2. Submitting a scan asynchronously returns a job id immediately (the HTTP
      call does not block for the scan's duration).
   3. Polling a job observes a non-terminal state (pending/running) before it

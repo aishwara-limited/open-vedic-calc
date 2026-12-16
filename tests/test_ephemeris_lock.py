@@ -32,7 +32,15 @@ import time as time_mod
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time
 
-from bphs_core import lagna_shuddhi, muhurat, profile, strength, transits, utils
+from bphs_core import (
+    lagna_shuddhi,
+    muhurat,
+    panchaka,
+    profile,
+    strength,
+    transits,
+    utils,
+)
 from bphs_core.chart import Chart, PersonalData
 
 # Synthetic sample data (mirrors tests/conftest.py — no real personal data).
@@ -88,6 +96,10 @@ def test_every_c_library_entry_point_is_serialized():
         muhurat.panchanga_at_instant,
         muhurat.nakshatra_span,
         muhurat._nakshatra_spans_for_day,
+        # Panchaka-rahita: one Vedic day's segments, and one instant.
+        panchaka.segments_between,
+        panchaka.panchaka_segments,
+        panchaka.panchaka_at,
         lagna_shuddhi._jd_for_local,
         lagna_shuddhi.compute_lagna_at_jd,
         lagna_shuddhi._score_instant,
