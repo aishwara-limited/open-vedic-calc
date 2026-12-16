@@ -221,9 +221,12 @@ def hora_lord_at(day: dt.date, minutes: float, lat: float, lon: float,
 PANCHAKA_NOT_FREE = {1: "Mrityu", 2: "Agni", 4: "Raja", 6: "Chora", 8: "Roga"}
 PANCHAKA_FREE_NAME = "Shubha"
 
-# The ascendant moves roughly 0.2-0.5 degrees a minute at the latitudes tested,
-# so this margin is a few seconds of time either side of a sign change.
-LAGNA_EDGE_MARGIN_DEG = 0.05
+# The panchaka reference reads the ephemeris in the frame the engine DECLARES
+# (geometric sidereal positions, the ascendant from a sidereal house call), so
+# it can be compared AT the limb edges instead of skipping them: an edge margin
+# here used to hide exactly the instants where two frames disagree. The word
+# is spelled out from swisseph's own constants rather than imported.
+SIDEREAL_GEOMETRIC = swe.FLG_SWIEPH | swe.FLG_SIDEREAL | swe.FLG_TRUEPOS | swe.FLG_SPEED
 
 
 def panchaka_name(remainder: int) -> str:
@@ -241,21 +244,32 @@ def sidereal_ascendant(jd_ut: float, lat: float, lon: float) -> float:
     return swe.houses_ex(jd_ut, lat, lon, b"P", swe.FLG_SIDEREAL)[1][0] % 360.0
 
 
-def panchaka_remainder_at(jd_ut: float, lat: float, lon: float, tz: float) -> int | None:
-    """The panchaka remainder at an instant, or None near any limb boundary.
+def sidereal_sun_moon(jd_ut: float) -> tuple[float, float]:
+    """Geometric sidereal (Lahiri) Sun and Moon, read straight from swisseph."""
+    _ensure_state()
+    sun = swe.calc_ut(jd_ut, swe.SUN, SIDEREAL_GEOMETRIC)[0][0] % 360.0
+    moon = swe.calc_ut(jd_ut, swe.MOON, SIDEREAL_GEOMETRIC)[0][0] % 360.0
+    return sun, moon
 
-    The vaara is the Vedic one: an instant before its civil date's sunrise
-    belongs to the vaara that began at the previous sunrise.
-    """
-    e = elongation(jd_ut)
-    moon = _sidereal_moon(jd_ut)
-    asc = sidereal_ascendant(jd_ut, lat, lon)
-    if (_near_edge(e, 12.0) or _near_edge(moon, NAKSHATRA_SPAN)
-            or min(asc % 30.0, 30.0 - asc % 30.0) < LAGNA_EDGE_MARGIN_DEG):
-        return None
+
+def tithi_number(jd_ut: float) -> int:
+    sun, moon = sidereal_sun_moon(jd_ut)
+    return int(((moon - sun) % 360.0) // 12.0) + 1
+
+
+def nakshatra_number(jd_ut: float) -> int:
+    return int(sidereal_sun_moon(jd_ut)[1] // NAKSHATRA_SPAN) + 1
+
+
+def vara_at(jd_ut: float, lat: float, lon: float, tz: float) -> int:
+    """The Vedic vaara (1-7 from Sunday) whose sunrise-to-sunrise span holds
+    the instant."""
     day, minutes = local_from_jd_ut(jd_ut, tz)
-    vaara, _ = vedic_day(day, minutes, lat, lon, tz)
-    tithi = int(e // 12.0) + 1
-    nakshatra = int(moon // NAKSHATRA_SPAN) + 1
-    lagna = int(asc // 30.0) + 1
-    return (tithi + vara_number(vaara) + nakshatra + lagna) % 9
+    return vara_number(vedic_day(day, minutes, lat, lon, tz)[0])
+
+
+def panchaka_remainder_at(jd_ut: float, lat: float, lon: float, tz: float) -> int:
+    """The panchaka remainder at an instant, limb edges included."""
+    lagna = int(sidereal_ascendant(jd_ut, lat, lon) // 30.0) + 1
+    return (tithi_number(jd_ut) + vara_at(jd_ut, lat, lon, tz)
+            + nakshatra_number(jd_ut) + lagna) % 9
