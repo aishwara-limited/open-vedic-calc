@@ -326,3 +326,18 @@ def test_the_scan_reads_the_previous_vaara_in_the_minute_before_sunrise():
     want = ref.panchaka_remainder_at(jd, lat, lon, tz)
     assert want == 6                                  # Tuesday's vaara: Chora
     assert detail["panchaka"] == panchaka.classify(want)
+
+
+def test_an_empty_vedic_day_is_refused():
+    with pytest.raises(muhurat.MuhurtaLimbError) as exc:
+        panchaka.segments_between(0.0, 0.0, 2461390.5, 2461390.5, DELHI_DAY)
+    assert exc.value.limb == "panchaka"
+
+
+def test_an_instant_no_vedic_day_holds_is_refused(monkeypatch):
+    """If neither the civil date's vaara nor the previous one holds the
+    instant, there is no vaara to count: refuse rather than guess one."""
+    monkeypatch.setattr(panchaka, "_vedic_day_frame", lambda place, day: (0.0, 1.0))
+    with pytest.raises(muhurat.MuhurtaLimbError) as exc:
+        panchaka.panchaka_at(_jd_local(DELHI, DELHI_DAY, "12:00"), DELHI)
+    assert exc.value.limb == "panchaka"

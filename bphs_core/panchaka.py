@@ -190,11 +190,11 @@ def segments_between(lat: float, lon: float, jd_start: float, jd_end: float,
     next sunrise are the UTC Julian Days *jd_start* and *jd_end*.
 
     ``compute_muhurat_for_day`` calls this with the sunrise floats it already
-    serves, so the segments and the day frame cannot disagree.
+    serves, so the segments and the day frame cannot disagree. An empty or
+    reversed day yields a segment that is not longer than zero, which
+    :func:`check_tiling` refuses.
     """
     with muhurat._require(LIMB, vedic_day, "muhurat_panchaka_failed", _HINT):
-        if not jd_end > jd_start:
-            raise ValueError(f"empty Vedic day: JD {jd_start} .. {jd_end}")
         vara = vara_number(vedic_day)
         segments: list[dict] = []
         # Every change moves the remainder: a single limb steps by 1, or by 7
