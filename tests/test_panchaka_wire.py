@@ -39,6 +39,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from bphs_core.utils import SIGNS
 from tests import _panchanga_reference as ref
 from tests.conftest import SAMPLE_A
 
@@ -189,14 +190,11 @@ def test_every_segment_agrees_with_the_rule_at_its_midpoint():
     computed independently (vaara by sunrise, lagna straight from swisseph)."""
     for lat, lon, tz in ((DELHI_LAT, DELHI_LON, DELHI_TZ), (51.5, -0.13, 0.0)):
         for served in _muhurat_days(lat, lon, tz, dt.date(2026, 6, 1), dt.date(2026, 6, 2)):
-            checked = 0
+            assert len(served["panchaka_segments"]) >= 10
             for s in served["panchaka_segments"]:
                 want = ref.panchaka_remainder_at(
                     0.5 * (s["start_jd"] + s["end_jd"]), lat, lon, tz)
-                if want is not None:
-                    assert s["remainder"] == want, s
-                    checked += 1
-            assert checked >= 10
+                assert s["remainder"] == want, s
 
 
 # ---------------------------------------------------------------------------
@@ -209,14 +207,28 @@ def _jd_of_instant(instant: str, tz: float) -> float:
 
 
 def _assert_panchaka_of(instant: str, served: dict, lat: float, lon: float, tz: float) -> bool:
+    """The served panchaka is the rule at the served instant, limb edges
+    included (the reference reads the engine's declared frame, so it needs
+    no edge margin and skips nothing)."""
     assert set(served) == {"remainder", "name", "is_free"}, served
     assert served["name"] == ref.panchaka_name(served["remainder"])
     assert served["is_free"] is (served["remainder"] not in ref.PANCHAKA_NOT_FREE)
     want = ref.panchaka_remainder_at(_jd_of_instant(instant, tz), lat, lon, tz)
-    if want is None:
-        return False
     assert served["remainder"] == want, (instant, served, want)
     return True
+
+
+def _assert_agrees_with_its_own_lagna(sample: dict, lat: float, lon: float, tz: float) -> None:
+    """The panchaka a sample serves is the remainder of the limbs the SAME
+    sample reports: its own ``lagna_sign`` and ``tithi``, with the nakshatra and
+    vaara of its instant. Never skipped at a sign edge -- that is where a
+    second ascendant convention would show."""
+    jd = _jd_of_instant(sample["instant"], tz)
+    lagna = SIGNS.index(sample["lagna_sign"]) + 1
+    tithi = ref.TITHI_NAMES_30.index(sample["tithi"]) + 1
+    want = (tithi + ref.vara_at(jd, lat, lon, tz) + ref.nakshatra_number(jd) + lagna) % 9
+    assert sample["panchaka"]["remainder"] == want, (
+        sample["instant"], sample["lagna_sign"], sample["tithi"], sample["panchaka"], want)
 
 
 def test_lagna_shuddhi_best_instant_and_alternatives_carry_their_panchaka():
@@ -262,3 +274,95 @@ def test_family_scan_carries_each_members_panchaka():
         assert names == ["m1", "m2"]
         for mp in alt["member_panchaka"]:
             _assert_panchaka_of(alt["instant"], mp["panchaka"], DELHI_LAT, DELHI_LON, DELHI_TZ)
+
+
+# ---------------------------------------------------------------------------
+# One lagna per instant: the panchaka a sample serves agrees with the lagna the
+# same sample reports, at every instant, sign edges included
+# ---------------------------------------------------------------------------
+
+EQUATOR = (0.0, -75.0, -5.0)
+LONDON = (51.5, -0.12, 0.0)
+
+
+def _solo(lat, lon, tz, day: str, activity: str, step: int = 60) -> dict:
+    body = {
+        **SAMPLE_A, "latitude": lat, "longitude": lon, "timezone_offset_hours": tz,
+        "start_date": day, "end_date": day,
+        "activity_category": activity, "step_seconds": step,
+    }
+    r = client.post("/v1/muhurat/lagna-shuddhi", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _assert_solo_consistent(out: dict, lat: float, lon: float, tz: float) -> None:
+    samples = {s["instant"]: s for s in out["top_samples"]}
+    _assert_agrees_with_its_own_lagna(out["best_instant"], lat, lon, tz)
+    for s in out["top_samples"]:
+        _assert_agrees_with_its_own_lagna(s, lat, lon, tz)
+        _assert_panchaka_of(s["instant"], s["panchaka"], lat, lon, tz)
+    for alt in out["alternatives"]:
+        if alt["instant"] in samples:
+            assert alt["panchaka"] == samples[alt["instant"]]["panchaka"]
+        _assert_panchaka_of(alt["instant"], alt["panchaka"], lat, lon, tz)
+
+
+def test_the_equatorial_best_instant_agrees_with_its_own_lagna():
+    """At 0 N 75 W on 2026-12-01 the marriage scan used to recommend 02:49 as
+    lagna Libra while its panchaka was computed for Virgo: 23 + 2 + 11 + 6 = 42,
+    Chora, where Libra gives 43, free. The two lagnas differed by the nutation
+    in longitude, which the scan's ascendant kept and the chart's does not."""
+    lat, lon, tz = EQUATOR
+    for activity in ("marriage", "travel"):
+        _assert_solo_consistent(_solo(lat, lon, tz, "2026-12-01", activity), lat, lon, tz)
+
+
+def test_the_scan_lagna_is_the_charts_lagna_at_the_equatorial_instant():
+    """The served lagna_sign at 02:49 is the chart's: the chart-convention
+    ascendant there is 179.9986 deg (Virgo), the old scan's 180.0011 (Libra)."""
+    lat, lon, tz = EQUATOR
+    jd = ref.local_jd_ut(dt.date(2026, 12, 1), 2 * 60 + 49, tz)
+    asc = ref.sidereal_ascendant(jd, lat, lon)
+    assert 179.99 < asc < 180.0
+    body = {"name": "x", "birth_date": "2026-12-01", "birth_time": "02:49:00",
+            "birth_place": "x", "latitude": lat, "longitude": lon,
+            "timezone_offset_hours": tz}
+    r = client.post("/v1/chart", json=body)
+    assert r.status_code == 200, r.text
+    chart_lagna = r.json()["lagna"]
+    out = _solo(lat, lon, tz, "2026-12-01", "marriage")
+    served = [s for s in out["top_samples"] + [out["best_instant"]]
+              if s["instant"] == "2026-12-01 02:49"]
+    for s in served:
+        assert s["lagna_sign"] == "Virgo" == chart_lagna
+
+
+def test_london_samples_agree_with_their_own_lagna():
+    lat, lon, tz = LONDON
+    _assert_solo_consistent(_solo(lat, lon, tz, "2026-12-17", "generic"), lat, lon, tz)
+
+
+def test_family_members_agree_with_their_own_lagna():
+    members = [
+        {**SAMPLE_A, "name": "m1", "latitude": EQUATOR[0], "longitude": EQUATOR[1],
+         "timezone_offset_hours": EQUATOR[2]},
+        {**SAMPLE_A, "name": "m2", "latitude": LONDON[0], "longitude": LONDON[1],
+         "timezone_offset_hours": LONDON[2]},
+    ]
+    body = {"members": members, "start_date": "2026-12-01", "end_date": "2026-12-01",
+            "activity_category": "marriage", "step_seconds": 60}
+    r = client.post("/v1/muhurat/family-lagna-shuddhi", json=body)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["per_member"]
+    # Without an event place each member is scored at their own place, and
+    # the joint wall time is read on that member's own clock.
+    places = {"m1": EQUATOR, "m2": LONDON}
+    for md in out["per_member"]:
+        lat, lon, tz = places[md["name"]]
+        jd = _jd_of_instant(md["instant"], tz)
+        lagna = SIGNS.index(md["lagna_sign"]) + 1
+        tithi = ref.TITHI_NAMES_30.index(md["tithi"]) + 1
+        want = (tithi + ref.vara_at(jd, lat, lon, tz) + ref.nakshatra_number(jd) + lagna) % 9
+        assert md["panchaka"]["remainder"] == want, md

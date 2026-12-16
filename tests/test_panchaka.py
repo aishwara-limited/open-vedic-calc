@@ -341,3 +341,85 @@ def test_an_instant_no_vedic_day_holds_is_refused(monkeypatch):
     with pytest.raises(muhurat.MuhurtaLimbError) as exc:
         panchaka.panchaka_at(_jd_local(DELHI, DELHI_DAY, "12:00"), DELHI)
     assert exc.value.limb == "panchaka"
+
+
+
+# ---------------------------------------------------------------------------
+# Boundaries to 10 ms, and one lagna convention across the engine
+# ---------------------------------------------------------------------------
+
+LONDON = utils.make_place("london", 51.5, -0.12, 0.0)
+LONDON_DAY = dt.date(2026, 12, 17)
+TEN_MS_DAYS = 0.010 / 86400.0
+
+
+def test_the_bisection_tolerance_is_ten_milliseconds_or_better():
+    assert panchaka._BOUNDARY_TOLERANCE_DAYS * 86400.0 <= 0.010
+
+
+@pytest.mark.parametrize("place,day", [(DELHI, DELHI_DAY), (LONDON, LONDON_DAY)])
+def test_every_stored_boundary_is_within_ten_ms_after_the_true_change(place, day):
+    """A boundary is the upper end of its bisection bracket: the new limb holds
+    AT it, and the old one 10 ms before it."""
+    segs = panchaka.panchaka_segments(place, day)
+    for prev, seg in zip(segs, segs[1:]):
+        b = seg["start_jd"]
+        assert panchaka.panchaka_at(b, place)["remainder"] == seg["remainder"]
+        assert panchaka.panchaka_at(b - TEN_MS_DAYS, place)["remainder"] == prev["remainder"]
+
+
+def test_london_0958_segment_and_instant_agree():
+    """London, 2026-12-17 09:58:00 lies 17.8 ms after the lagna enters
+    Capricorn. A boundary stored up to 0.09 s late served the instant from the
+    previous segment (2, Agni) while the instant itself is 3, free."""
+    jd = ref.local_jd_ut(LONDON_DAY, 9 * 60 + 58, 0.0)
+    want = ref.panchaka_remainder_at(jd, LONDON.latitude, LONDON.longitude, 0.0)
+    assert want == 3
+    segs = panchaka.panchaka_segments(LONDON, LONDON_DAY)
+    assert panchaka.segment_at(segs, jd, LONDON_DAY)["remainder"] == want
+    assert panchaka.panchaka_at(jd, LONDON)["remainder"] == want
+
+
+def test_the_scorer_serves_the_panchaka_of_the_instant_at_london_0958():
+    lat, lon, tz = LONDON.latitude, LONDON.longitude, 0.0
+    days = ls._ScanDays("x", lat, lon, event_clock.make_clock(tz, None),
+                        LONDON_DAY, LONDON_DAY, None, None)
+    view, mins = days.locate(LONDON_DAY.isoformat(), 9 * 60 + 58)
+    jd = ls._jd_for_local(LONDON_DAY.isoformat(), 9 * 60 + 58, tz)
+    sign, lord, lon_asc = ls.compute_lagna_at_jd(jd, lat, lon)
+    _, detail = ls._score_instant(jd, sign, lord, view, mins, "generic", lagna_long=lon_asc)
+    assert detail["panchaka"]["remainder"] == ref.panchaka_remainder_at(jd, lat, lon, tz) == 3
+
+
+def test_segment_at_agrees_with_panchaka_at_every_minute_but_within_ten_ms():
+    """Over the whole London Vedic day, minute by minute: the stored segments
+    and a direct evaluation agree except within 10 ms after a boundary."""
+    segs = panchaka.panchaka_segments(LONDON, LONDON_DAY)
+    starts = [s["start_jd"] for s in segs[1:]]
+    first, last = segs[0]["start_jd"], segs[-1]["end_jd"]
+    jd = ref.local_jd_ut(LONDON_DAY, 0, 0.0)
+    checked = 0
+    while jd < last:
+        if jd >= first and not any(0.0 <= b - jd <= TEN_MS_DAYS for b in starts):
+            assert (panchaka.segment_at(segs, jd, LONDON_DAY)["remainder"]
+                    == panchaka.panchaka_at(jd, LONDON)["remainder"]), jd
+            checked += 1
+        jd += 1.0 / 1440.0
+    assert checked > 1400
+
+
+@pytest.mark.parametrize("lat,lon,tz,day,hhmm", [
+    (0.0, -75.0, -5.0, dt.date(2026, 12, 1), "02:49"),
+    (51.5, -0.12, 0.0, dt.date(2026, 12, 17), "09:58"),
+    (28.6356, 77.2244, 5.5, dt.date(2026, 12, 16), "12:00"),
+])
+def test_the_scan_lagna_is_the_charts_ascendant(lat, lon, tz, day, hhmm):
+    """compute_lagna_at_jd reads the ascendant the chart reads (a sidereal
+    house call, nutation out), not the tropical ascendant less the mean
+    ayanamsa, which kept the nutation in and moved every sign entry by about a
+    second."""
+    jd = _jd_local(utils.make_place("x", lat, lon, tz), day, hhmm)
+    sign, _, asc = ls.compute_lagna_at_jd(jd, lat, lon)
+    want = ref.sidereal_ascendant(jd, lat, lon)
+    assert asc == pytest.approx(want, abs=1e-9)
+    assert sign == utils.SIGNS[int(want // 30)]
