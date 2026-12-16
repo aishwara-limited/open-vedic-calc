@@ -28,8 +28,11 @@ of the rule), and the per-instant checks use the independent reference in
 ``tests/_panchanga_reference.py``, never the engine's own helpers. The data is
 fictitious: a public city's coordinates and no birth data.
 
-All of these tests use the wire only, so they import nothing new: on the code
-this replaced they fail on the assertions, not on an import.
+These tests use the wire, and one also reads the scan's lagna path
+(``lagna_shuddhi.compute_lagna_at_jd``, which predates the panchaka) directly
+at an instant the scan no longer serves. They import no engine module the
+code they replaced lacked: on that code they fail on the assertions, not on
+an import.
 """
 from __future__ import annotations
 
@@ -39,6 +42,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from bphs_core import lagna_shuddhi
 from bphs_core.utils import SIGNS
 from tests import _panchanga_reference as ref
 from tests.conftest import SAMPLE_A
@@ -318,24 +322,51 @@ def test_the_equatorial_best_instant_agrees_with_its_own_lagna():
         _assert_solo_consistent(_solo(lat, lon, tz, "2026-12-01", activity), lat, lon, tz)
 
 
-def test_the_scan_lagna_is_the_charts_lagna_at_the_equatorial_instant():
-    """The served lagna_sign at 02:49 is the chart's: the chart-convention
-    ascendant there is 179.9986 deg (Virgo), the old scan's 180.0011 (Libra)."""
-    lat, lon, tz = EQUATOR
-    jd = ref.local_jd_ut(dt.date(2026, 12, 1), 2 * 60 + 49, tz)
-    asc = ref.sidereal_ascendant(jd, lat, lon)
-    assert 179.99 < asc < 180.0
-    body = {"name": "x", "birth_date": "2026-12-01", "birth_time": "02:49:00",
+def _chart_lagna(lat: float, lon: float, tz: float, day: str, hhmmss: str) -> str:
+    body = {"name": "x", "birth_date": day, "birth_time": hhmmss,
             "birth_place": "x", "latitude": lat, "longitude": lon,
             "timezone_offset_hours": tz}
     r = client.post("/v1/chart", json=body)
     assert r.status_code == 200, r.text
-    chart_lagna = r.json()["lagna"]
+    return r.json()["lagna"]
+
+
+def _reference_sign(jd: float, lat: float, lon: float) -> str:
+    return SIGNS[int(ref.sidereal_ascendant(jd, lat, lon) // 30.0)]
+
+
+def test_the_scan_lagna_is_the_charts_lagna_at_the_equatorial_instant():
+    """At 0 N 75 W, 2026-12-01 02:49:00, the chart-convention ascendant is
+    179.9986 deg (Virgo); the old scan's, the tropical ascendant less the mean
+    ayanamsa, was 180.0011 (Libra), and the marriage scan served 02:49 as
+    Libra. The scan now serves 02:50 instead, so its served samples no longer
+    reach 02:49. This test therefore reads the scan's lagna path directly: at
+    02:49:00, at 0.1 s either side of the Libra entry that follows it (under a
+    second later), and at every instant the scan serves now. Each must name
+    the chart's sign. Every check runs on every run: none depends on what the
+    scan happens to serve."""
+    lat, lon, tz = EQUATOR
+    jd = ref.local_jd_ut(dt.date(2026, 12, 1), 2 * 60 + 49, tz)
+    assert 179.99 < ref.sidereal_ascendant(jd, lat, lon) < 180.0
+    chart = _chart_lagna(lat, lon, tz, "2026-12-01", "02:49:00")
+    assert lagna_shuddhi.compute_lagna_at_jd(jd, lat, lon)[0] == "Virgo" == chart
+
+    entries = ref.ascendant_sign_entries(jd - 1.0 / 1440.0, jd + 1.0 / 1440.0, lat, lon)
+    assert len(entries) == 1, entries
+    entry = entries[0]
+    assert 0.0 < (entry - jd) * 86400.0 < 1.0
+    for offset_s, want in ((-0.1, "Virgo"), (0.1, "Libra")):
+        at = entry + offset_s / 86400.0
+        got = lagna_shuddhi.compute_lagna_at_jd(at, lat, lon)[0]
+        assert got == want == _reference_sign(at, lat, lon), (offset_s, got)
+
     out = _solo(lat, lon, tz, "2026-12-01", "marriage")
-    served = [s for s in out["top_samples"] + [out["best_instant"]]
-              if s["instant"] == "2026-12-01 02:49"]
-    for s in served:
-        assert s["lagna_sign"] == "Virgo" == chart_lagna
+    checked = 0
+    for s in [out["best_instant"], *out["top_samples"]]:
+        day, hhmm = s["instant"].split(" ")
+        assert s["lagna_sign"] == _chart_lagna(lat, lon, tz, day, f"{hhmm}:00"), s
+        checked += 1
+    assert checked >= 2, checked
 
 
 def test_london_samples_agree_with_their_own_lagna():

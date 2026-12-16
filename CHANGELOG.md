@@ -114,13 +114,26 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   instant's `lagna_sign`, `lagna_lord` and event navamsa from the **chart's**
   ascendant — the sidereal house call `/v1/chart` uses — instead of the
   tropical ascendant less the mean ayanamsa, which kept the nutation in
-  longitude in (9.7–17.0″ over 2026–27). So an instant's lagna, its panchaka
-  and the chart for the same instant now always agree. The two ascendants
-  differ by about 9 arcseconds, so a score can move only within about a
+  longitude in (9.7–17.0″ over 2026–27). The engine now has one ascendant
+  convention: every ascendant it computes (the chart, shadbala, the scans and
+  the panchaka segments) comes from the same sidereal house call, so an
+  instant's lagna, its panchaka and the chart
+  for the same instant always agree. The two ascendants differ by the
+  nutation in longitude, so a scored instant can change only within about a
   second of a lagna sign entry or of an event-navamsa (3°20′) boundary.
   Measured over 60 days at five sites, solo and family scans (784,557 scored
-  instants): 493 instants moved, every one within 1.2 s of such a boundary,
-  and no served best instant, top sample, alternative, band or rank changed.
+  instants): 493 instants moved, every one within 1.2 s of such a boundary.
+  **Served results can move with them.** A served best instant, top sample,
+  alternative or window edge that sat on such a minute can now come one
+  minute later, or give way to another candidate. At 0° N 75° W, for
+  example, the 2026-12-01 marriage and travel scans served 02:49 as lagna
+  Libra; the chart at 02:49 is Virgo, and both scans now serve 02:50, Libra,
+  as the chart does. The 2027-01-16 business scan there moved from 02:41 to
+  02:42: at 02:41 the old ascendant put the event navamsa in Scorpio, while
+  the chart's navamsa lagna is Libra. Each such move is a correction: the
+  new value agrees with `/v1/chart` at that instant (its lagna, and the
+  lagna of its navamsa chart), and the old one did not. A caller that
+  replays stored scans will see these one-minute differences.
 
 - `conventions` sent to any route that does not serve it is now a `422`
   instead of being silently dropped: every `POST /v1/` route other than
