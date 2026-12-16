@@ -17,6 +17,17 @@ os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("CALC_SERVICE_TOKEN", "test")
 os.environ.setdefault("PUBLIC_SOURCE_URL", "https://example.com")
 
+# A panchaka segment covering every Julian Day a hand-built day payload can be
+# scored at. The scorer reads an instant's panchaka from the day's
+# ``panchaka_segments`` and RAISES when no segment covers the instant (it is
+# never assumed free), so a synthetic day handed to ``_score_instant`` must
+# carry one. The shape is the served one, pinned against the real computation
+# in tests/test_panchaka_wire.py; the value is arbitrary and the fixtures that
+# use it never assert on it.
+ANY_INSTANT_PANCHAKA_SEGMENTS = (
+    {"start_jd": 0.0, "end_jd": 1.0e7, "remainder": 0, "name": "Shubha", "is_free": True},
+)
+
 # Synthetic sample A: arbitrary date, Sri Lanka coordinates
 SAMPLE_A = {
     "name": "sample_a",

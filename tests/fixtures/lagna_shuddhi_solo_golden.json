@@ -3,6 +3,12 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 05:00",
+      "member_panchaka": null,
+      "panchaka": {
+        "is_free": false,
+        "name": "Roga",
+        "remainder": 8
+      },
       "score": 0.71,
       "score_100": 71,
       "window": {
@@ -14,6 +20,12 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 12:00",
+      "member_panchaka": null,
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 5
+      },
       "score": 0.55,
       "score_100": 55,
       "window": {
@@ -25,6 +37,12 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 00:00",
+      "member_panchaka": null,
+      "panchaka": {
+        "is_free": false,
+        "name": "Roga",
+        "remainder": 8
+      },
       "score": 0.51,
       "score_100": 51,
       "window": {
@@ -36,6 +54,12 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 21:00",
+      "member_panchaka": null,
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 0
+      },
       "score": 0.51,
       "score_100": 51,
       "window": {
@@ -47,6 +71,12 @@
     {
       "band": "Fair",
       "instant": "2026-05-26 11:00",
+      "member_panchaka": null,
+      "panchaka": {
+        "is_free": false,
+        "name": "Raja",
+        "remainder": 4
+      },
       "score": 0.49,
       "score_100": 49,
       "window": {
@@ -112,6 +142,11 @@
     "lagna_lord_dignity": "moolatrikona",
     "lagna_lord_house": 1,
     "lagna_sign": "Aries",
+    "panchaka": {
+      "is_free": true,
+      "name": "Shubha",
+      "remainder": 7
+    },
     "panchanga_suitable": true,
     "score": 0.73,
     "score_100": 73,
@@ -182,6 +217,11 @@
       "lagna_lord_dignity": "moolatrikona",
       "lagna_lord_house": 1,
       "lagna_sign": "Aries",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 7
+      },
       "panchanga_suitable": true,
       "score": 0.73,
       "score_100": 73,
@@ -245,6 +285,11 @@
       "lagna_lord_dignity": "moolatrikona",
       "lagna_lord_house": 1,
       "lagna_sign": "Aries",
+      "panchaka": {
+        "is_free": false,
+        "name": "Roga",
+        "remainder": 8
+      },
       "panchanga_suitable": true,
       "score": 0.71,
       "score_100": 71,
@@ -313,6 +358,11 @@
       "lagna_lord_dignity": "enemy",
       "lagna_lord_house": 10,
       "lagna_sign": "Leo",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 5
+      },
       "panchanga_suitable": true,
       "score": 0.55,
       "score_100": 55,
@@ -371,6 +421,11 @@
       "lagna_lord_dignity": "neutral",
       "lagna_lord_house": 2,
       "lagna_sign": "Aquarius",
+      "panchaka": {
+        "is_free": false,
+        "name": "Roga",
+        "remainder": 8
+      },
       "panchanga_suitable": false,
       "score": 0.51,
       "score_100": 51,
@@ -434,6 +489,11 @@
       "lagna_lord_dignity": "enemy",
       "lagna_lord_house": 7,
       "lagna_sign": "Sagittarius",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 0
+      },
       "panchanga_suitable": true,
       "score": 0.51,
       "score_100": 51,
@@ -487,6 +547,11 @@
       "lagna_lord_dignity": "friendly",
       "lagna_lord_house": 3,
       "lagna_sign": "Cancer",
+      "panchaka": {
+        "is_free": false,
+        "name": "Raja",
+        "remainder": 4
+      },
       "panchanga_suitable": true,
       "score": 0.49,
       "score_100": 49,
@@ -550,6 +615,11 @@
       "lagna_lord_dignity": "enemy",
       "lagna_lord_house": 7,
       "lagna_sign": "Sagittarius",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 0
+      },
       "panchanga_suitable": true,
       "score": 0.46,
       "score_100": 46,
@@ -613,6 +683,11 @@
       "lagna_lord_dignity": "enemy",
       "lagna_lord_house": 4,
       "lagna_sign": "Pisces",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 0
+      },
       "panchanga_suitable": false,
       "score": 0.45,
       "score_100": 45,
@@ -671,6 +746,11 @@
       "lagna_lord_dignity": "enemy",
       "lagna_lord_house": 4,
       "lagna_sign": "Pisces",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 0
+      },
       "panchanga_suitable": false,
       "score": 0.42,
       "score_100": 42,
@@ -729,6 +809,11 @@
       "lagna_lord_dignity": "neutral",
       "lagna_lord_house": 3,
       "lagna_sign": "Capricorn",
+      "panchaka": {
+        "is_free": false,
+        "name": "Mrityu",
+        "remainder": 1
+      },
       "panchanga_suitable": true,
       "score": 0.37,
       "score_100": 37,
@@ -767,6 +852,11 @@
       "lagna_lord_dignity": "unknown",
       "lagna_lord_house": 0,
       "lagna_sign": "Cancer",
+      "panchaka": {
+        "is_free": false,
+        "name": "Raja",
+        "remainder": 4
+      },
       "panchanga_suitable": true,
       "score": 0.0,
       "score_100": 0,
@@ -805,6 +895,11 @@
       "lagna_lord_dignity": "unknown",
       "lagna_lord_house": 0,
       "lagna_sign": "Leo",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 5
+      },
       "panchanga_suitable": true,
       "score": 0.0,
       "score_100": 0,
@@ -843,6 +938,11 @@
       "lagna_lord_dignity": "unknown",
       "lagna_lord_house": 0,
       "lagna_sign": "Libra",
+      "panchaka": {
+        "is_free": true,
+        "name": "Shubha",
+        "remainder": 7
+      },
       "panchanga_suitable": true,
       "score": 0.0,
       "score_100": 0,

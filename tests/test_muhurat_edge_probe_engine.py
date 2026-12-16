@@ -60,7 +60,7 @@ OTHER limbs, never to the eclipse probe. Which limbs, re-measured per call site
 over 702 probes and expressed as days from the scanned date's 00:00 UT:
 ``drik.lunar_month`` (via ``_is_adhik_maasa``) +31.834 d, ``drik.yogam``
 +24.859 d, ``drik.nakshatra``/``varjyam``/``amrita_gadiya``/``panchaka_rahitha``
-+2.543 d, ``drik.tithi``/``karana`` +1.998 d. Note the correction: ``drik.tithi``
++2.543 d (none of those four is called any more), ``drik.tithi``/``karana`` +1.998 d. Note the correction: ``drik.tithi``
 was named here as a principal cause and is in fact the SMALLEST of them, while
 ``drik.yogam`` — which no note in this repository mentioned — is second largest.
 See ``tests/test_scanned_day_ephemeris_reach.py``.

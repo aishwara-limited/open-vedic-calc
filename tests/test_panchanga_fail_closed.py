@@ -49,6 +49,7 @@ import pytest
 from bphs_core import lagna_shuddhi as ls
 from bphs_core import muhurat as m
 from bphs_core import utils
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 PLACE = utils.make_place("Sample City", 7.0, 80.0, 5.5)
 TARGET = date(2026, 5, 26)
@@ -293,6 +294,7 @@ def _base_day_data(**over):
         "chogadiya": [],
         "panchanga": {"tithi": "Shukla Panchami", "yogam": "Siddhi",
                       "karana": "Bava", "vaara": "Tuesday"},
+        "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
     }
     dd.update(over)
     return dd

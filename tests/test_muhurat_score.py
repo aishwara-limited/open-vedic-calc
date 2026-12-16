@@ -18,6 +18,7 @@ from bphs_core.lagna_shuddhi import (
     build_factors,
     derive_band,
 )
+from tests.conftest import ANY_INSTANT_PANCHAKA_SEGMENTS
 
 
 def _sample(**over):
@@ -277,6 +278,7 @@ def _stub_family_scan(monkeypatch):
                       "karana": "Bava", "vaara": "Tuesday"},
         "is_eclipse_day": False, "is_adhik_maasa": False,
         "hard_gate_failed": False,
+        "panchaka_segments": list(ANY_INSTANT_PANCHAKA_SEGMENTS),
     }
     monkeypatch.setattr(ls, "compute_muhurat_for_day", lambda *a, **k: clean_day)
     monkeypatch.setattr(ls, "compute_lagna_at_jd",

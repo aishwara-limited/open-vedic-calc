@@ -178,19 +178,25 @@ def _require_rising_sign_table(
 ) -> None:
     """Verify the twelve rising signs are defined across the day at *place*.
 
-    Classical rising-sign times (Surya Siddhanta III.42-45, ascensional
-    difference ``sin(cara) = tan(delta) * tan(phi)``) exist across the whole
-    ecliptic (``|delta| <= eps``) iff ``|phi| < 90 - eps``, strictly
-    equatorward of the polar circles. At and beyond ``|phi| = 90 - eps``
-    (measured at 66.532689 deg on 1800-01-02, 66.561592 deg on 2026-03-20, and
+    The ascensional difference (cara) of Surya Siddhanta II.61-62 (Burgess
+    1860: earth-sine = sin(delta) x equinoctial shadow / 12, and
+    sin(cara) = earth-sine x radius / day-radius, which reduces to
+    ``sin(cara) = tan(delta) * tan(phi)``) corrects the sign rising times of
+    III.41-45 (the times at the equator, then at one's own place) -- verse
+    numbers read from an online rendering of Burgess, NOT verified against a
+    printed edition, and that rendering warns its numbering may be off by one
+    or two. Those rising times exist across the whole ecliptic
+    (``|delta| <= eps``) iff ``|phi| < 90 - eps``, strictly equatorward of the
+    polar circles. At and beyond ``|phi| = 90 - eps`` (measured at
+    66.532689 deg on 1800-01-02, 66.561592 deg on 2026-03-20, and
     66.611196 deg on 2399-12-01), a cap of the ecliptic never sets and the
     opposite cap never rises: the eastern horizon no longer traverses all
-    twelve signs in order, so the rising-sign table behind
-    ``drik.panchaka_rahitha`` (``udhaya_lagna_muhurtha``) does not exist.
+    twelve signs in order, so the rising-sign (lagna) sequence the panchaka
+    segments are cut from (bphs_core/panchaka.py) does not exist.
 
     ``utils.sidereal_houses(..., b"P")`` enforces that exact geometric
-    condition (``|lat| >= 90 - true_eps``) deterministically — the same check
-    ``drik.ascendant`` hits later inside ``drik.panchaka_rahitha``. Because
+    condition (``|lat| >= 90 - true_eps``) deterministically — the same call
+    the panchaka segments make for the lagna. Because
     lunar nutation in obliquity moves ``90 - true_eps`` across a latitude
     within a single day, probe across the full combined civil and Vedic day
     span ``[min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0,
@@ -209,8 +215,8 @@ def _require_rising_sign_table(
             raise ValueError(
                 f"latitude {place.latitude!r} lies at or beyond the polar circle "
                 f"on this date: the ecliptic does not cross the eastern horizon "
-                f"through all twelve signs in order, so the rising-sign table "
-                f"behind the panchaka-rahita veto is undefined"
+                f"through all twelve signs in order, so the rising-sign sequence "
+                f"behind the panchaka-rahita segments is undefined"
             ) from exc
 
 
@@ -238,10 +244,10 @@ _DAY_FRAME_HINT = (
 # day with a real sunrise/sunset is diagnosable from the message alone rather
 # than failing late with a generic panchaka error.
 _POLAR_RISING_SIGN_HINT = (
-    "the rising-sign (udaya lagna) table behind the panchaka-rahita veto is "
-    "undefined at or beyond the polar circle on this date — the ecliptic does "
-    "not cross the eastern horizon through all twelve signs in order, so the "
-    "panchaka-rahita veto cannot be established"
+    "the rising-sign (udaya lagna) sequence behind the panchaka-rahita "
+    "segments is undefined at or beyond the polar circle on this date — the "
+    "ecliptic does not cross the eastern horizon through all twelve signs in "
+    "order, so the panchaka-rahita segments cannot be established"
 )
 
 TITHIS = [
@@ -419,8 +425,19 @@ def _nakshatra_from_moon(jd: float) -> tuple[str, int]:
     entry. (Same precedent as chart.py computing the ascendant directly via
     swisseph. Matches utils.longitude_to_nakshatra.)
     """
-    idx = int((utils.graha_sidereal_longitude(jd, "Moon") % 360) / _NAK_SPAN) % 27
+    idx = nakshatra_index_from_longitude(utils.graha_sidereal_longitude(jd, "Moon")) - 1
     return utils.NAKSHATRAS[idx], idx + 1
+
+
+def nakshatra_index_from_longitude(moon_sid: float) -> int:
+    """The nakshatra, 1-27 from Ashwini, of a sidereal Moon longitude."""
+    return int((moon_sid % 360) / _NAK_SPAN) % 27 + 1
+
+
+def tithi_index_from_longitudes(sun_sid: float, moon_sid: float) -> int:
+    """The tithi, 1-30 from Shukla Prathama, of the Moon-Sun elongation in parts
+    of 12 degrees (see :func:`panchanga_from_longitudes`)."""
+    return int(((moon_sid - sun_sid) % 360.0) // 12.0) % 30 + 1
 
 
 def _yoga_from_sun_moon(jd: float) -> tuple[str, int]:
@@ -473,7 +490,7 @@ def panchanga_from_longitudes(sun_sid: float, moon_sid: float) -> InstantPanchan
     [0, 360) is never negative, so the yoga needs no such guard.
     """
     elongation = (moon_sid - sun_sid) % 360.0
-    tithi_idx = int(elongation // 12.0) % 30 + 1
+    tithi_idx = tithi_index_from_longitudes(sun_sid, moon_sid)
     karana_idx = int(elongation // 6.0) % 60 + 1
     yoga_idx = int(((sun_sid + moon_sid) % 360.0) // _NAK_SPAN)
     return InstantPanchanga(
@@ -894,10 +911,10 @@ def compute_muhurat_for_day(
     # does not cross the eastern horizon through all twelve signs in order.
     # Probe across the full combined civil and Vedic day span so intra-day
     # lunar nutation crossings are caught here before running any expensive
-    # limb, keeping the 'panchaka' limb name for wire compatibility while
-    # naming the real reason. Non-polar library failures in
-    # drik.panchaka_rahitha still surface with the generic message at step 8
-    # below.
+    # limb, under the 'panchaka' limb name (the lagna behind the panchaka
+    # segments is what cannot exist there) while naming the real reason. Any
+    # other failure of the segments surfaces with the generic panchaka message
+    # at step 8 below.
     try:
         _require_rising_sign_table(midnight_utc, jd_rise_utc, jd_next_rise_utc, place)
     except ValueError as exc:
@@ -1169,28 +1186,26 @@ def compute_muhurat_for_day(
         )
     ]
 
-    # 8. Panchaka free periods.
+    # 8. Panchaka-rahita: the whole Vedic day, cut into segments.
     #
-    # RAISES. This used to stay None for 'panchaka status could not be computed'
-    # and rely on the consumer to fail closed on the null — but a veto flag that
-    # asks its reader to guess is the same silent-drop shape as an omitted
-    # window, and nothing in this service could tell whether the reader did.
-    # panchaka_free is now always an answered bool or an error. The polar-circle
-    # geometric edge (|lat| >= 90 - true obliquity) is already detected up front
-    # in the day frame via _require_rising_sign_table; this guard catches any
-    # unexpected library failure at a served latitude.
-    with _require(
-        "panchaka", target_date, "muhurat_panchaka_failed",
-        "the panchaka-rahita veto could not be computed",
-    ):
-        pk = drik.panchaka_rahitha(jd, place)
-        # pk is list of tuples: (dosha_idx, start_h, end_h)
-        # if there are any non-zero doshas spanning noon, we can mark as not panchaka free
-        panchaka_free = True
-        for dosha, s_h, e_h in pk:
-            if s_h <= 12.0 <= e_h and dosha != 0:
-                panchaka_free = False
-                break
+    # Panchaka is a property of the INSTANT (tithi + vaara + nakshatra + lagna
+    # in force at it, mod 9), so the day serves the segment table -- sunrise to
+    # the next sunrise, cut at every lagna, tithi and nakshatra change -- and
+    # the electional scan reads the segment holding each candidate instant.
+    # This replaces a single ``panchaka_free`` bool read at local noon from
+    # ``drik.panchaka_rahitha``, whose formula adds one to an already 1-based
+    # tithi and whose rising-sign table came from a backward search that
+    # missed the sign entry by days (see bphs_core/panchaka.py). The segments
+    # are cut from the SAME sunrise floats as the rest of the day, and a
+    # segment that cannot be computed, or segments that do not tile the day,
+    # RAISE (limb "panchaka"); nothing defaults to free. The polar-circle
+    # geometric edge has already raised above, with its own message.
+    #
+    # Imported here, not at the top: bphs_core.panchaka builds on this module.
+    from . import panchaka as panchaka_mod
+    panchaka_segments = panchaka_mod.segments_between(
+        place.latitude, place.longitude, jd_rise_utc, jd_next_rise_utc, target_date,
+    )
 
     # 9. Personalized Balam
     personal = None
@@ -1248,8 +1263,8 @@ def compute_muhurat_for_day(
     # limb decides, not on how classical it is: the 30-fold division is a named
     # display table with zero reads anywhere in the scan pipeline (the candidate
     # minutes come from auspicious_muhurtas + chogadiya, not from here), so its
-    # loss cannot move the recommended instant. Contrast the panchaka / eclipse /
-    # adhika-maasa flags above, which are VETOES and therefore raise. The
+    # loss cannot move the recommended instant. Contrast the eclipse /
+    # adhika-maasa flags and the panchaka segments, which raise. The
     # degradation is explicit: the limb names itself in degraded_limbs.
     #
     # The guard covers ONLY the library call, which had a legitimate
@@ -1321,8 +1336,9 @@ def compute_muhurat_for_day(
         "chogadiya": chogadiya_list,
         "inauspicious_periods": inauspicious,
         "amrita_periods": amrita,
-        # bool | None: None == 'panchaka status could not be computed' (fail closed).
-        "panchaka_free": panchaka_free,
+        # The Vedic day's panchaka segments, [start_jd, end_jd) in UTC Julian
+        # Days, tiling sunrise to the next sunrise.
+        "panchaka_segments": panchaka_segments,
         "personal_balam": personal,
         "all_muhurtas": all_muhur,
         # Day-level electional gates referenced by per-activity rule tables

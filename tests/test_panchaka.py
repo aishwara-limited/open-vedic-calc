@@ -20,8 +20,8 @@ import datetime as dt
 
 import pytest
 
+from bphs_core import event_clock, muhurat, panchaka, utils
 from bphs_core import lagna_shuddhi as ls
-from bphs_core import muhurat, panchaka, utils
 from tests import _panchanga_reference as ref
 
 DELHI = utils.make_place("new_delhi", 28.6356, 77.2244, 5.5)
@@ -92,7 +92,9 @@ def test_an_instant_before_sunrise_takes_the_previous_vaara():
 
 def test_panchaka_segments_matches_panchaka_at_across_the_day():
     segs = panchaka.panchaka_segments(DELHI, DELHI_DAY)
-    assert len(segs) == 15
+    # The 15 published rows and the closing row the engine's later sunrise
+    # adds (see tests/test_panchaka_wire.py::DELHI_TABLE).
+    assert len(segs) == 16
     for s in segs:
         mid = 0.5 * (s["start_jd"] + s["end_jd"])
         assert panchaka.panchaka_at(mid, DELHI)["remainder"] == s["remainder"]
@@ -174,9 +176,12 @@ def test_a_failed_lagna_raises_never_free(monkeypatch):
     with pytest.raises(muhurat.MuhurtaLimbError) as exc:
         panchaka.panchaka_segments(DELHI, DELHI_DAY)
     assert exc.value.limb == "panchaka"
+    # The failure itself is carried, not replaced by a later symptom.
+    assert isinstance(exc.value.__cause__, RuntimeError)
     with pytest.raises(muhurat.MuhurtaLimbError) as exc:
         panchaka.panchaka_at(_jd_local(DELHI, DELHI_DAY, "12:00"), DELHI)
     assert exc.value.limb == "panchaka"
+    assert isinstance(exc.value.__cause__, RuntimeError)
 
 
 def test_compute_muhurat_for_day_raises_when_a_segment_fails(monkeypatch):
@@ -269,3 +274,55 @@ def test_panchaka_is_not_a_veto_or_a_weight_yet():
         assert len(seen) == 1, (activity, seen)
     for rule in ls._ACTIVITY_RULES.values():
         assert "panchaka" not in rule.hard_excludes
+
+
+# ---------------------------------------------------------------------------
+# The walk and the wiring
+# ---------------------------------------------------------------------------
+
+def test_a_change_within_the_last_bracket_opens_no_empty_segment(monkeypatch):
+    """A limb change that resolves to the very end of the day is the next day's
+    first boundary, not a zero-length segment of this one."""
+    jd_start, jd_end = 2461390.0, 2461391.0
+    edge = jd_end - 1e-8
+
+    def key(jd, lat, lon):
+        return (1, 1, 1) if jd < edge else (1, 1, 2)
+
+    monkeypatch.setattr(panchaka, "_limb_key", key)
+    segs = panchaka.segments_between(0.0, 0.0, jd_start, jd_end, DELHI_DAY)
+    assert [(s["start_jd"], s["end_jd"]) for s in segs] == [(jd_start, jd_end)]
+
+
+def test_two_changes_inside_one_step_are_both_found(monkeypatch):
+    """A step that holds more than one change (a fast-rising sign, or a sign and
+    a nakshatra close together) yields one boundary per change."""
+    jd_start, jd_end = 2461390.0, 2461391.0
+    a, b = jd_start + 0.10001, jd_start + 0.10101      # 1.44 minutes apart
+
+    def key(jd, lat, lon):
+        return (1, 1 + (jd >= b), 1 + (jd >= a))
+
+    monkeypatch.setattr(panchaka, "_limb_key", key)
+    segs = panchaka.segments_between(0.0, 0.0, jd_start, jd_end, DELHI_DAY)
+    assert len(segs) == 3
+    assert abs(segs[1]["start_jd"] - a) < 2e-6
+    assert abs(segs[2]["start_jd"] - b) < 2e-6
+
+
+def test_the_scan_reads_the_previous_vaara_in_the_minute_before_sunrise():
+    """The scan places 07:10 in the 16th's vaara because the served sunrise is
+    "07:10", but the exact sunrise is 07:10:55: at 07:10:00 the previous vaara
+    (Tuesday, 3) is still in force. The scorer must read that segment -- not
+    raise, and not take Wednesday's vaara."""
+    lat, lon, tz = DELHI.latitude, DELHI.longitude, DELHI.timezone
+    days = ls._ScanDays("x", lat, lon, event_clock.make_clock(tz, None),
+                        DELHI_DAY, DELHI_DAY, None, None)
+    view, mins = days.locate(DELHI_DAY.isoformat(), 7 * 60 + 10)
+    assert view["date"] == DELHI_DAY.isoformat()
+    jd = ls._jd_for_local(DELHI_DAY.isoformat(), 7 * 60 + 10, tz)
+    assert jd < ref.local_jd_ut(DELHI_DAY, ref.sunrise_minutes(DELHI_DAY, lat, lon, tz), tz)
+    _, detail = ls._score_instant(jd, "Scorpio", "Mars", view, mins, "generic")
+    want = ref.panchaka_remainder_at(jd, lat, lon, tz)
+    assert want == 6                                  # Tuesday's vaara: Chora
+    assert detail["panchaka"] == panchaka.classify(want)

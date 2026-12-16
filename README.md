@@ -411,6 +411,36 @@ for a sunrise the wall clock shows as 06:48; the 2026-10-24 panel ends at 07:47
 for a 06:47 sunrise. The panel of the change day itself starts at a sunrise
 after the change and holds no window before it.
 
+### Muhurat: panchaka-rahita, per instant
+
+Panchaka-rahita belongs to an instant, not to a day. Add the tithi (1–30 from
+Shukla Prathama), the vaara (1–7 from Sunday; the vaara runs from sunrise to the
+next sunrise), the nakshatra (1–27 from Ashwini) and the lagna (1–12 from Mesha)
+in force at the instant, and divide by nine: remainder 1 is Mrityu panchaka, 2
+Agni, 4 Raja, 6 Chora and 8 Roga; 0, 3, 5 and 7 are free (`Shubha`). The lagna
+is the sidereal ascendant computed exactly as the chart computes it. This is the
+remainder rule of the muhurta literature as daily panchanga tables publish it
+(commonly attributed to Muhurta Chintamani; the attribution is not verified
+against a printed text). Sources differ on which name goes with which
+remainder; none consulted differs on which remainders are free.
+
+- Every `/v1/muhurat` day serves `panchaka_segments`: its Vedic day, sunrise to
+  the next sunrise, cut wherever the remainder changes, as
+  `{start_jd, end_jd, remainder, name, is_free}` with `[start_jd, end_jd)` in
+  UTC Julian Days. The segments tile the day exactly.
+- The electional scans put `panchaka` (`{remainder, name, is_free}`) on every
+  scored instant — `best_instant`, `top_samples`, each solo alternative, each
+  family member — and `member_panchaka` on each family alternative.
+- It is recorded, not applied: no activity vetoes on it and it moves no score.
+- A day whose segments cannot be computed or do not tile it, and an instant no
+  segment covers, fail with `422` `muhurat_limb_error` (`limb: "panchaka"`).
+  Nothing defaults to free.
+
+The engine computes this itself; it does not use the library's
+`panchaka_rahitha`, whose formula adds one to an already 1-based tithi, nor its
+rising-sign table, whose backward search was measured landing days to months
+from the real sign entry.
+
 ### Compatibility (`/v1/compat`)
 
 Ashtakoota is scored for an **ordered** pair: `person_a` is the **groom** (boy)
@@ -483,16 +513,17 @@ Two polar-latitude limits produce `muhurat_limb_error` deterministically:
   polar-day/night windows that still have a real sunrise and sunset, a cap of
   the ecliptic never sets and the opposite cap never rises. Because the eastern
   horizon no longer traverses all twelve signs in order, the rising-sign
-  (*udaya lagna*) table behind the panchaka-rahita veto does not exist
-  (Surya Siddhanta III.42–45). The engine detects this edge up front in the day
+  (*udaya lagna*) sequence the panchaka-rahita segments are cut from does not
+  exist (the sign rising times of Surya Siddhanta III.41–45, corrected by the
+  ascensional difference of II.61–62, Burgess 1860 — verse numbers from an
+  online rendering of Burgess, not checked against a printed edition). The
+  engine detects this edge up front in the day
   frame and returns `422` `muhurat_limb_error` naming `limb: "panchaka"` and the
-  polar-circle rising-sign limit. Staying strictly equatorward of the polar
-  circles (`|latitude| < 90° - true obliquity` across the day) is therefore a
-  necessary condition for daily muhurat and lagna-shuddhi scans, not a
-  sufficiency guarantee: in a narrow sub-circle band just equatorward of the
-  polar circle (for example `66.56°` on `2026-03-20`), the upstream rising-sign
-  boundary solver can also fail closed with `422` `muhurat_limb_error`
-  (`limb: "panchaka"`).
+  polar-circle rising-sign limit. Equatorward of it the day is served: the
+  panchaka segments read the ascendant only inside the Vedic day, so the narrow
+  sub-circle band where the library's backward rising-sign search used to fail
+  (`66.56°` on `2026-03-20`: it searched back into days when that latitude lay
+  beyond the circle) is now served, with signs rising in under a second there.
 
 The second is a birth with no classical Shadbala. Tribhaga, hora and vara bala
 (BPHS 27.12-13) are counted from sunrise and sunset, so where the Sun neither

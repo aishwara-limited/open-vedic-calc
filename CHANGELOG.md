@@ -6,7 +6,53 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
 
 ## Unreleased
 
+### Removed — BREAKING
+
+- **`panchaka_free` is removed from every day of `POST /v1/muhurat`**, in
+  place, with no compatibility field. This is a deliberate exception to the
+  path-versioning rule above, decided for this change: the value was wrong far
+  more often than right, and keeping it under any name would keep serving it.
+  A caller that reads it must stop; a caller that only tolerates its absence
+  needs no change. Measured on the code removed, against the classical rule
+  evaluated at local noon, it was wrong on 164 of 260 samples (five latitudes
+  from the equator to 60° N, 52 weekly dates in 2026). Three causes stacked:
+  - the library formula behind it adds one to a tithi index that is already
+    1-based, so its remainder was always the rule's plus one (the verdict flips
+    in 8 of the 9 remainder classes, and the named panchaka is always wrong);
+  - its rising-sign table came from a backward search that measured from
+    minutes to 136 days away from the real sign entry, matched by hour of day
+    only, with about four minutes a day covered by no interval and served as
+    free;
+  - panchaka-rahita is a property of an **instant**, not of a day: one noon
+    reading differed from the rule at 45–48% of daytime minutes, and every day
+    sampled held both free and not-free windows.
+
 ### Added
+
+- Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day
+  from sunrise to the next sunrise, cut wherever the panchaka remainder
+  changes (at every lagna, tithi and nakshatra boundary). Each segment is
+  `{"start_jd": <float>, "end_jd": <float>, "remainder": 0-8, "name": <str>,
+  "is_free": <bool>}`, half-open `[start_jd, end_jd)` in **UTC** Julian Days;
+  the segments tile the day exactly. `name` is one of `Mrityu` (1), `Agni`
+  (2), `Raja` (4), `Chora` (6), `Roga` (8), or `Shubha` for the free
+  remainders 0, 3, 5 and 7. The remainder is (tithi 1–30 + vaara 1–7 from
+  Sunday, sunrise to sunrise + nakshatra 1–27 + lagna 1–12) mod 9, every limb
+  taken at the instant; the lagna is the sidereal ascendant computed the way
+  the chart computes it. The remainder-to-name mapping is the commonly
+  published one and differs between sources; `is_free` does not.
+- `POST /v1/muhurat/lagna-shuddhi`: `best_instant` and every entry of
+  `top_samples` carry `panchaka` — `{"remainder", "name", "is_free"}` at that
+  instant — and every alternative carries the same object as `panchaka`.
+- `POST /v1/muhurat/family-lagna-shuddhi`: every `per_member` entry carries
+  that member's `panchaka`, and every alternative carries `member_panchaka`,
+  `[{"name": <member>, "panchaka": {...}}, ...]` in member order (the lagna,
+  and so the panchaka, depends on the member's place). Its `panchaka` is
+  `null`. The `/async` forms of both scans serve the same shapes.
+- Panchaka is **recorded, not applied**: it vetoes no instant and moves no
+  score. A day whose segments cannot be computed, or do not tile the day, and
+  an instant no segment covers, fail with `422` `muhurat_limb_error`
+  (`limb: "panchaka"`) — never a default of free.
 
 - `POST /v1/chart` accepts an optional `conventions` object choosing the
   astronomical conventions for that chart alone: `node_model` (`"true"` — the
