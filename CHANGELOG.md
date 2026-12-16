@@ -29,6 +29,23 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   the request carries the object, the response is
   `{"periods": [...], "conventions": {...}}` instead of the bare list. See the
   README, "Dashas: the same selector".
+- `GET /source` carries three new fields, always present and required in
+  `app/schemas.py::SourceInfo`, computed live on the serving thread on every
+  request by `bphs_core/utils.py::probe_sidereal_mode` (the same ayanamsa read
+  the chart path uses):
+  - `sidereal_mode` (string): `"lahiri"`, `"fagan_bradley"` or `"unknown"`.
+    It is `"lahiri"` only when the value lies within 1e-5 deg of Lahiri and the
+    declared mode is Lahiri. Anything else is not reported as Lahiri.
+  - `ayanamsa_epoch` (string): `"J2000"` (JD 2451545.0).
+  - `ayanamsa_deg` (number, finite, 9 decimals): the ayanamsa in force at that
+    epoch; `23.857092325` on a healthy service.
+
+  `ephe_loaded` tells the Swiss ephemeris from the Moshier fallback, but it
+  cannot tell sidereal modes apart. A thread reverted to swisseph's
+  Fagan/Bradley default is 0.883208 deg off Lahiri at J2000 and still reports
+  `ephe_loaded: true`. The existing `/source` fields keep their meaning. A
+  caller that requires the new fields must treat an older deployment, which
+  omits them, as unverified.
 
 ### Unchanged
 
@@ -38,6 +55,8 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
 - A `/v1/dashas` request without `conventions` is answered byte for byte as
   before — the same bare list of periods (pinned per ephemeris runtime by
   `tests/goldens/dashas_default_conventions.json`).
+- No `/v1` request or response changes with the new `/source` fields: every
+  `/v1/*` route answers exactly as before. `/healthz` is unchanged.
 
 ### Changed
 
