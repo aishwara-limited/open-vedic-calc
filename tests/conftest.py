@@ -25,7 +25,8 @@ os.environ.setdefault("PUBLIC_SOURCE_URL", "https://example.com")
 # in tests/test_panchaka_wire.py; the value is arbitrary and the fixtures that
 # use it never assert on it.
 ANY_INSTANT_PANCHAKA_SEGMENTS = (
-    {"start_jd": 0.0, "end_jd": 1.0e7, "remainder": 0, "name": "Shubha", "is_free": True},
+    {"start_jd": 0.0, "end_jd": 1.0e7, "remainder": 0, "name": "Shubha",
+     "is_free": True, "_vaara": 1},
 )
 
 # Synthetic sample A: arbitrary date, Sri Lanka coordinates

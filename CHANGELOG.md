@@ -39,7 +39,10 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   remainders 0, 3, 5 and 7. The remainder is (tithi 1–30 + vaara 1–7 from
   Sunday, sunrise to sunrise + nakshatra 1–27 + lagna 1–12) mod 9, every limb
   taken at the instant; the lagna is the sidereal ascendant computed the way
-  the chart computes it. The remainder-to-name mapping is the commonly
+  the chart computes it (as is every scan's `lagna_sign`, below). The vaara
+  turns at this service's sunrise (disc centre, true horizon, no refraction),
+  about four minutes after a refracted upper-limb sunrise. Segment boundaries
+  are bisected to 8.64 ms. The remainder-to-name mapping is the commonly
   published one and differs between sources; `is_free` does not.
 - `POST /v1/muhurat/lagna-shuddhi`: `best_instant` and every entry of
   `top_samples` carry `panchaka` — `{"remainder", "name", "is_free"}` at that
@@ -105,6 +108,19 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   `/v1/*` route answers exactly as before. `/healthz` is unchanged.
 
 ### Changed
+
+- The electional scans (`/v1/muhurat/lagna-shuddhi`,
+  `/v1/muhurat/family-lagna-shuddhi` and their `/async` forms) take each
+  instant's `lagna_sign`, `lagna_lord` and event navamsa from the **chart's**
+  ascendant — the sidereal house call `/v1/chart` uses — instead of the
+  tropical ascendant less the mean ayanamsa, which kept the nutation in
+  longitude in (9.7–17.0″ over 2026–27). So an instant's lagna, its panchaka
+  and the chart for the same instant now always agree. The two ascendants
+  differ by about 9 arcseconds, so a score can move only within about a
+  second of a lagna sign entry or of an event-navamsa (3°20′) boundary.
+  Measured over 60 days at five sites, solo and family scans (784,557 scored
+  instants): 493 instants moved, every one within 1.2 s of such a boundary,
+  and no served best instant, top sample, alternative, band or rank changed.
 
 - `conventions` sent to any route that does not serve it is now a `422`
   instead of being silently dropped: every `POST /v1/` route other than

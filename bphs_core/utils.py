@@ -837,7 +837,8 @@ apply_rise_set_flags()
 # nothing about what a serving thread actually computes with; the live probe
 # below (``probe_sidereal_mode``) evaluates the ayanamsa on the serving thread
 # at J2000 through the same canonical helper (``ayanamsa_at_jd``) that
-# ``Chart._compute`` and ``compute_lagna_at_jd`` use.
+# ``Chart._compute`` uses. (The ascendant itself -- the chart's and the
+# electional scan's alike -- comes from ``sidereal_houses``, below.)
 #
 # Measured on ``pyswisseph==2.10.3.2`` at J2000 (JD 2451545.0, 2000-01-01
 # 12:00 TT — exact in IEEE-754 float64, 0.0 difference between Swiss and
@@ -1141,8 +1142,8 @@ def probe_ephemeris_source(
 def ayanamsa_at_jd(jd: float) -> float:
     """Return the active sidereal ayanamsa in degrees at ``jd`` on this thread.
 
-    Single canonical ayanamsa read shared by ``Chart._compute``,
-    ``compute_lagna_at_jd``, and ``probe_sidereal_mode`` (``/source``), so the
+    Single canonical ayanamsa read shared by ``Chart._compute`` and
+    ``probe_sidereal_mode`` (``/source``), so the
     chart path and the live readiness probe cannot call different library entry
     points or drift apart.
     """

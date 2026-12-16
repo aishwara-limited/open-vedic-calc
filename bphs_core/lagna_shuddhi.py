@@ -370,18 +370,28 @@ def compute_hora_lord(date_str: str, time_mins: int, sunrise_hhmm: str) -> str:
 
 @utils.serialized_ephemeris
 def compute_lagna_at_jd(jd: float, lat: float, lon: float) -> tuple[str, str, float]:
-    """Return (lagna_sign, lagna_lord, sidereal_ascendant_longitude) for the JD (UT)."""
+    """Return (lagna_sign, lagna_lord, sidereal_ascendant_longitude) for the JD (UT).
+
+    The ascendant is the CHART's: ``utils.sidereal_houses`` -> ``ascmc[0]``,
+    the frame every graha is served in (``Chart._compute``), with the same
+    equal-house fallback where Placidus is undefined. It used to be the
+    tropical ascendant less the mean ayanamsa, which keeps the nutation in
+    longitude in (9.7-17.0 arcsec measured over 2026-27): about one second of
+    time at every sign entry in which a scored instant named the new sign
+    while its panchaka -- cut from the chart's ascendant -- read the old one,
+    and the chart at the same instant showed the old one too. One instant,
+    one ascendant, wherever it is read.
+    """
     drik.set_ayanamsa_mode('LAHIRI')
-    ayanamsa = utils.ayanamsa_at_jd(jd)
     try:
-        _, ascmc = swe.houses(jd, lat, lon, b"P")
+        _, ascmc = utils.sidereal_houses(jd, lat, lon, b"P")
     except Exception:
         logger.warning(
             "lagna_shuddhi_placidus_fallback_equatorial",
             extra={"lat": lat, "lon": lon}, exc_info=True,
         )
-        _, ascmc = swe.houses(jd, lat, lon, b"E")
-    sid_asc = (ascmc[0] - ayanamsa) % 360
+        _, ascmc = utils.sidereal_houses(jd, lat, lon, b"E")
+    sid_asc = ascmc[0] % 360
     sign = utils.SIGNS[int(sid_asc // 30)]
     return sign, utils.get_sign_lord(sign), sid_asc
 
@@ -417,15 +427,24 @@ def _score_instant(
     # vv. 64-69). Computed first so every sample -- vetoed or not -- reports the
     # limbs of its own instant. No exception guard: see panchanga_at_instant.
     limbs = panchanga_at_instant(jd)
-    # The panchaka IN FORCE AT THIS INSTANT: read from the panchaka segments
-    # by full Julian Day, so the vaara is the one whose sunrise-to-sunrise
-    # span holds the instant, whichever served day the scan located it in.
-    # RAISES (limb "panchaka") when no segment holds it -- an uncovered
-    # instant is never scored as free. Recorded only: it is neither a hard
-    # exclude nor a scoring weight (see bphs_core/panchaka.py).
-    panchaka_now = panchaka.segment_at(
-        day_data.get("panchaka_segments"), jd,
-        date.fromisoformat(day_data["date"]),
+    # The panchaka IN FORCE AT THIS INSTANT, summed from the limbs this very
+    # sample reports -- its tithi and nakshatra (``limbs``, one read of the Sun
+    # and Moon) and its lagna_sign (the chart's ascendant, compute_lagna_at_jd)
+    # -- so the served panchaka can never contradict the served lagna or tithi.
+    # The vaara is the one whose sunrise-to-sunrise span holds the instant: it
+    # comes from the panchaka segment holding *jd* by full Julian Day,
+    # whichever served day the scan located the instant in. RAISES (limb
+    # "panchaka") when no segment holds it -- an uncovered instant is never
+    # scored as free. Recorded only: neither a hard exclude nor a scoring
+    # weight (see bphs_core/panchaka.py).
+    panchaka_now = panchaka.panchaka_from_limbs(
+        tithi=limbs.tithi_index,
+        vara=panchaka.vaara_at(
+            day_data.get("panchaka_segments"), jd,
+            date.fromisoformat(day_data["date"]),
+        ),
+        nakshatra=limbs.nakshatra_index,
+        lagna=utils.SIGNS.index(lagna_sign) + 1,
     )
 
     inauspicious = day_data.get("inauspicious_periods", [])

@@ -193,8 +193,9 @@ def test_compute_muhurat_for_day_raises_when_a_segment_fails(monkeypatch):
     assert exc.value.limb == "panchaka"
 
 
-def _seg(a: float, b: float, r: int) -> dict:
-    return {"start_jd": a, "end_jd": b, **panchaka.classify(r)}
+def _seg(a: float, b: float, r: int, vara: int = 4) -> dict:
+    return {"start_jd": a, "end_jd": b, **panchaka.classify(r),
+            panchaka.SEGMENT_VAARA_KEY: vara}
 
 
 def test_a_gap_in_the_segments_is_refused():
@@ -240,6 +241,13 @@ def test_the_scorer_raises_when_the_instant_has_no_segment():
     day.pop("panchaka_segments")
     with pytest.raises(muhurat.MuhurtaLimbError):
         ls._score_instant(jd, "Aries", "Mars", day, 720, "generic")
+    # A covering segment that names no vaara cannot give the instant one.
+    for bad in (None, 0, 8, True):
+        seg = _seg(jd - 0.1, jd + 0.1, 3)
+        seg[panchaka.SEGMENT_VAARA_KEY] = bad
+        day["panchaka_segments"] = [seg]
+        with pytest.raises(muhurat.MuhurtaLimbError):
+            ls._score_instant(jd, "Aries", "Mars", day, 720, "generic")
 
 
 def test_the_scorer_records_panchaka_even_on_a_hard_excluded_instant():
@@ -252,21 +260,28 @@ def test_the_scorer_records_panchaka_even_on_a_hard_excluded_instant():
     }
     score, detail = ls._score_instant(jd, "Aries", "Mars", day, 720, "generic")
     assert score == 0.0 and detail["hard_excluded"]
-    assert detail["panchaka"] == {"remainder": 1, "name": "Mrityu", "is_free": False}
+    # Summed from the instant's own limbs with the lagna the scorer was handed
+    # (Aries, 1) and the segment's vaara (Wednesday, 4): tithi 7, nakshatra 24.
+    assert detail["panchaka"] == panchaka.classify((7 + 4 + 24 + 1) % 9)
 
 
 def test_panchaka_is_not_a_veto_or_a_weight_yet():
     """Recorded as a factor only, pending a ruling on its scope: two instants
-    identical except for their panchaka score identically."""
+    identical except for their panchaka score identically. (The vaara the
+    segment names is the one input that moves only the panchaka: the scorer
+    reads the vaara it scores on from the day itself.)"""
     jd = _jd_local(DELHI, DELHI_DAY, "12:00")
     base = {"date": DELHI_DAY.isoformat(), "sunrise": "07:10",
             "panchanga": {"vaara": "Wednesday"}}
     scores = []
-    for r in (0, 1):
-        day = {**base, "panchaka_segments": [_seg(jd - 0.1, jd + 0.1, r)]}
+    served = set()
+    for vara in (4, 5):
+        day = {**base, "panchaka_segments": [_seg(jd - 0.1, jd + 0.1, 0, vara)]}
         for activity in ("generic", "travel", "marriage"):
             score, detail = ls._score_instant(jd, "Aries", "Mars", day, 720, activity)
-            scores.append((activity, r, score, detail["hard_excluded"]))
+            scores.append((activity, vara, score, detail["hard_excluded"]))
+            served.add(detail["panchaka"]["is_free"])
+    assert served == {True, False}          # the two panchakas really differ
     by_activity = {}
     for activity, r, score, excluded in scores:
         by_activity.setdefault(activity, set()).add((score, excluded))

@@ -418,7 +418,10 @@ Shukla Prathama), the vaara (1–7 from Sunday; the vaara runs from sunrise to t
 next sunrise), the nakshatra (1–27 from Ashwini) and the lagna (1–12 from Mesha)
 in force at the instant, and divide by nine: remainder 1 is Mrityu panchaka, 2
 Agni, 4 Raja, 6 Chora and 8 Roga; 0, 3, 5 and 7 are free (`Shubha`). The lagna
-is the sidereal ascendant computed exactly as the chart computes it. This is the
+is the sidereal ascendant computed exactly as the chart computes it — and so is
+the `lagna_sign` every scored instant of the electional scans serves, so an
+instant's panchaka, its own `lagna_sign` and the chart cast for that instant
+name the same lagna. This is the
 remainder rule of the muhurta literature as daily panchanga tables publish it
 (commonly attributed to Muhurta Chintamani; the attribution is not verified
 against a printed text). Sources differ on which name goes with which
@@ -432,6 +435,13 @@ remainder; none consulted differs on which remainders are free.
   scored instant — `best_instant`, `top_samples`, each solo alternative, each
   family member — and `member_panchaka` on each family alternative.
 - It is recorded, not applied: no activity vetoes on it and it moves no score.
+- The vaara, and so the panchaka, turns at this module's sunrise: the centre of
+  the Sun's disc on the true horizon, with no refraction (the declared sunrise
+  convention above). That is about four minutes after the refracted upper-limb
+  sunrise many printed panchangas use (New Delhi, 2026-12-16: 07:10:55 against
+  07:06:42), so for those few minutes around sunrise the vaara here, and the
+  panchaka with it, is still the previous day's where such a table has already
+  moved on.
 - A day whose segments cannot be computed or do not tile it, and an instant no
   segment covers, fail with `422` `muhurat_limb_error` (`limb: "panchaka"`).
   Nothing defaults to free.

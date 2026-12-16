@@ -120,8 +120,8 @@ def test_every_c_library_entry_point_is_serialized():
         # /healthz's Swiss/Moshier probe (CALC-1) -- called directly by the
         # route handler, not nested inside another decorated entry point.
         utils.probe_ephemeris_source,
-        # Canonical ayanamsa read shared by Chart._compute, compute_lagna_at_jd
-        # and /source's live sidereal-mode probe.
+        # Canonical ayanamsa read shared by Chart._compute and /source's live
+        # sidereal-mode probe.
         utils.ayanamsa_at_jd,
         utils.probe_sidereal_mode,
         # The sidereal house call behind the ascendant and the chalit cusps:
