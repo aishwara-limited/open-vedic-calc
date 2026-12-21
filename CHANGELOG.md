@@ -45,10 +45,12 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   wedding rules as vetoes (wedding nakshatras and gandanta padas, Rikta,
   Amavasya, Tuesday, Vishti and the fixed karanas, Vyatipata and Vaidhriti,
   Rahu kalam, Yamagandam, Gulika, Durmuhurtam and Varjyam, Venus or Jupiter
-  combust, the lagna's sign class with its navamsa, the event-chart house
-  conditions, ashtama lagna, and each partner's tara and chandra bala), and
-  ranks the clean same-lagna windows. Each disagreement between sources is an
-  explicit request field with a documented default. See the README.
+  combust, Chaturmas for the north profile, the lagna's sign class with its
+  navamsa, the event-chart house conditions, ashtama lagna, and each
+  partner's tara and chandra bala), widens every veto by a guard band, and
+  ranks the clean same-lagna windows, whose edges are minute-exact at any
+  `step_seconds`. Each disagreement between sources is an explicit request
+  field with a documented default. See the README.
 
 - Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day
   from sunrise to the next sunrise, cut wherever the panchaka remainder

@@ -1430,7 +1430,9 @@ class VivahaVariants(RefusesConventionsSelector):
         "penalty", description="D9: an eclipse within 3 days")
     vishti: Literal["all", "residence"] = Field(
         "all", description="D10: veto all Vishti, or only Bhadra on earth")
-    guard_minutes: int = Field(2, ge=0, le=10, description="D11: guard band on veto edges")
+    guard_minutes: int = Field(
+        2, ge=0, le=10,
+        description="D11: minutes either side of every veto that it also vetoes")
     panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off"] = Field(
         "profile", description="D12: panchaka-rahita weighting")
     allowed_hours: VivahaHours | None = Field(
@@ -1457,7 +1459,11 @@ class VivahaMuhurtaRequest(RefusesConventionsSelector):
     partners: list[VivahaPartner] = Field(min_length=2, max_length=2)
     profile: Literal["sinhala", "tamil", "north"] = "sinhala"
     variants: VivahaVariants = Field(default_factory=VivahaVariants)
-    step_seconds: int = Field(60, ge=60)
+    step_seconds: int = Field(
+        60, ge=60,
+        description=("Sampling step. Every minute between the samples either side of "
+                     "a sample that clears the panchanga is evaluated, so served "
+                     "window edges are minute-exact at any step."))
 
 
 class VivahaAdjustment(BaseModel):

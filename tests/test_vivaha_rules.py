@@ -614,3 +614,330 @@ def test_a_benefic_lagna_lord_well_placed():
     v = at("2027-02-11", "17:00", profile="north")
     assert v["limbs"]["lagna"] == "Cancer" and v["limbs"]["houses"]["Moon"] == 9
     assert adjusted(v, "lagna_lord") == [5]
+
+
+# ---------------------------------------------------------------------------
+# A coarse step never serves a vetoed minute: window edges are exact
+# ---------------------------------------------------------------------------
+# step_seconds is a sampling step, not a resolution. Every window served at any
+# step must be one the minute-by-minute scan serves, edges and core included,
+# so a window can never run past a veto that begins between two samples.
+
+def _edges(w):
+    return (w["start"], w["end"], w["core_start"], w["core_end"], w["core_minutes"])
+
+
+def _mins(hhmm):
+    return int(hhmm[:2]) * 60 + int(hhmm[3:5])
+
+
+@pytest.fixture(scope="module")
+def feb11_by_minute():
+    return vv.scan_vivaha(COLOMBO, COUPLE, "2027-02-11", "2027-02-11", step_seconds=60)
+
+
+def test_minute_windows_end_exactly_where_a_veto_begins(feb11_by_minute):
+    """Each served window's first and last minute are clean, and the minute
+    before it and the minute it ends on are vetoed or carry another lagna."""
+    assert feb11_by_minute["windows"]
+    for w in feb11_by_minute["windows"]:
+        first, end = _mins(w["start"]), _mins(w["end"])
+        for m in (first, end - 1):
+            v = at("2027-02-11", _hhmm(m))
+            assert not v["vetoed"] and v["limbs"]["lagna"] == w["lagna"], (w, _hhmm(m))
+        for m in (first - 1, end):
+            v = at("2027-02-11", _hhmm(m))
+            assert v["vetoed"] or v["limbs"]["lagna"] != w["lagna"], (w, _hhmm(m))
+    # The Taurus window of 2027-02-11 ends where Rahu kalam's guard band begins.
+    [taurus] = [w for w in feb11_by_minute["windows"] if w["lagna"] == "Taurus"]
+    assert "rahu_kalam" in rules(at("2027-02-11", taurus["end"]))
+
+
+@pytest.mark.parametrize("step", [60, 600, 1800, 3600])
+def test_a_coarse_step_serves_only_minute_exact_windows(step, feb11_by_minute):
+    out = vv.scan_vivaha(COLOMBO, COUPLE, "2027-02-11", "2027-02-11", step_seconds=step)
+    assert out["windows"], step
+    exact = {_edges(w) for w in feb11_by_minute["windows"]}
+    for w in out["windows"]:
+        assert _edges(w) in exact, (step, w)
+
+
+# ---------------------------------------------------------------------------
+# The guard band (D11) widens EVERY veto edge, across sunrise too
+# ---------------------------------------------------------------------------
+
+def _first_vetoed(date_str, lo, hi, rule, **opts):
+    return next(m for m in range(lo, hi)
+                if rule in rules(at(date_str, _hhmm(m), guard_minutes=0, **opts)))
+
+
+def _guarded_by(v, rule):
+    return [x["disagreement"] for x in v["vetoes"] if x["rule"] == rule]
+
+
+def test_the_guard_reaches_back_across_sunrise():
+    # Saturday 2027-02-13: Gulika kalam opens at sunrise. The two minutes before
+    # it belong to Friday's vaara, whose own day frame has no Gulika there.
+    opens = _first_vetoed("2027-02-13", 6 * 60 + 15, 6 * 60 + 45, "gulika_kalam")
+    for k in (1, 2):
+        v = at("2027-02-13", _hhmm(opens - k))
+        assert v["limbs"]["vara"] == "Friday"
+        assert _guarded_by(v, "gulika_kalam") == ["D11"], _hhmm(opens - k)
+    assert "gulika_kalam" not in rules(at("2027-02-13", _hhmm(opens - 3)))
+    assert _guarded_by(at("2027-02-13", _hhmm(opens)), "gulika_kalam") == [None]
+
+
+def test_the_guard_widens_a_limb_edge():
+    # 2027-05-23: Vishti begins in the morning; the guard vetoes the two minutes
+    # before its first minute, and no earlier one.
+    opens = _first_vetoed("2027-05-23", 7 * 60 + 30, 8 * 60, "vishti")
+    for k in (1, 2):
+        assert _guarded_by(at("2027-05-23", _hhmm(opens - k)), "vishti") == ["D11"]
+    assert "vishti" not in rules(at("2027-05-23", _hhmm(opens - 3)))
+    assert "vishti" not in rules(at("2027-05-23", _hhmm(opens - 1), guard_minutes=0))
+
+
+def test_the_guard_trails_a_window_that_has_closed():
+    # Rahu kalam of 2027-02-11 closes mid-afternoon; the two minutes after its
+    # last minute are guarded, the third is not.
+    last = max(m for m in range(15 * 60, 15 * 60 + 40)
+               if "rahu_kalam" in rules(at("2027-02-11", _hhmm(m), guard_minutes=0)))
+    for k in (1, 2):
+        assert _guarded_by(at("2027-02-11", _hhmm(last + k)), "rahu_kalam") == ["D11"]
+    assert "rahu_kalam" not in rules(at("2027-02-11", _hhmm(last + 3)))
+
+
+def test_a_zero_guard_vetoes_nothing_beyond_the_rule_itself():
+    opens = _first_vetoed("2027-02-11", 13 * 60 + 40, 14 * 60 + 10, "rahu_kalam")
+    assert "rahu_kalam" not in rules(at("2027-02-11", _hhmm(opens - 1), guard_minutes=0))
+
+
+# ---------------------------------------------------------------------------
+# Every rule-table row has an instant that needs it
+# ---------------------------------------------------------------------------
+
+def test_jupiter_is_combust_inside_its_eleven_degree_orb():
+    import swisseph as swe
+    v = at("2027-08-17", "09:00")
+    [jup] = [d for d in details(v, "combust") if d.startswith("Jupiter")]
+    sep = float(jup.split("(")[1].split(" deg")[0])
+    assert 10.0 < sep < 11.0, jup                     # inside 11, outside 10
+    combust, sep = vv.combustion(swe.julday(2027, 8, 16, 3.5), "Jupiter")
+    assert combust is False and 11.0 < sep < 12.0     # a day earlier: outside
+
+
+def test_vaidhriti_is_vetoed():
+    v = at("2027-01-21", "09:00")
+    assert v["limbs"]["yoga"] == "Vaidhriti" and "vyatipata_vaidhriti" in rules(v)
+
+
+@pytest.mark.parametrize("date_str, tithi", [
+    ("2027-01-01", "Krishna Navami"),
+    ("2027-01-06", "Krishna Chaturdashi"),
+])
+def test_every_rikta_tithi_is_vetoed(date_str, tithi):
+    v = at(date_str, "09:00")
+    assert v["limbs"]["tithi"] == tithi
+    assert "rikta_tithi" in rules(v) and "navami" not in rules(v)
+
+
+@pytest.mark.parametrize("date_str, detail", [
+    ("2027-01-24", "bride: Moon in the 4th from the natal Moon"),
+    ("2027-01-01", "groom: Moon in the 12th from the natal Moon"),
+])
+def test_chandra_bala_vetoes_the_fourth_and_the_twelfth(date_str, detail):
+    assert detail in details(at(date_str, "09:00"), "chandra_bala")
+
+
+@pytest.mark.parametrize("date_str, hhmm, star, pada", [
+    ("2027-01-06", "09:00", "Mula", 1),
+    ("2027-03-11", "08:00", "Revati", 4),
+])
+def test_every_gandanta_pada_is_vetoed(date_str, hhmm, star, pada):
+    v = at(date_str, hhmm)
+    assert (v["limbs"]["nakshatra"], v["limbs"]["pada"]) == (star, pada)
+    assert details(v, "gandanta_pada") == [f"{star} pada {pada}"]
+
+
+def test_naga_karana_is_vetoed():
+    v = at("2027-02-06", "09:00")
+    assert v["limbs"]["karana"] == "Naga" and details(v, "fixed_karana") == ["Naga"]
+
+
+def test_swati_is_a_wedding_star():
+    v = at("2027-01-02", "09:00")
+    assert v["limbs"]["nakshatra"] == "Swati"
+    assert "nakshatra" not in rules(v) and adjusted(v, "nakshatra") == [5]
+
+
+# The forbidden solar months, by hand, per profile.
+_FORBIDDEN_BY_HAND = {
+    "north": {"Cancer", "Leo", "Virgo", "Libra", "Sagittarius", "Pisces"},
+    "tamil": {"Cancer", "Virgo", "Sagittarius"},
+    "sinhala": {"Cancer", "Virgo", "Sagittarius"},
+}
+# One instant per sidereal solar month, each well clear of the sankranti.
+_SUN_SIGN_DATES = {
+    "Aries": "2027-04-30", "Taurus": "2027-05-30", "Gemini": "2027-06-30",
+    "Cancer": "2027-07-31", "Leo": "2027-08-31", "Virgo": "2027-09-30",
+    "Libra": "2027-10-31", "Scorpio": "2027-11-30", "Sagittarius": "2027-12-31",
+    "Capricorn": "2027-01-30", "Aquarius": "2027-02-28", "Pisces": "2027-03-30",
+}
+
+
+@pytest.mark.parametrize("profile", ["north", "tamil", "sinhala"])
+@pytest.mark.parametrize("sign", list(_SUN_SIGN_DATES))
+def test_the_solar_month_table_of_every_profile(profile, sign):
+    v = at(_SUN_SIGN_DATES[sign], "09:00", profile=profile)
+    assert v["limbs"]["sun_sign"] == sign and "sankranti" not in rules(v)
+    assert ("solar_month" in rules(v)) == (sign in _FORBIDDEN_BY_HAND[profile])
+
+
+@pytest.mark.parametrize("date_str, hhmm, vara, tithi, rule", [
+    ("2027-04-18", "07:00", "Sunday", "Shukla Dwadashi", "dagdha_tithi"),
+    ("2027-01-18", "14:00", "Monday", "Shukla Ekadashi", "dagdha_tithi"),
+    ("2027-01-12", "16:30", "Tuesday", "Shukla Panchami", "dagdha_tithi"),
+    ("2027-03-24", "14:00", "Wednesday", "Krishna Tritiya", "dagdha_tithi"),
+    ("2027-01-14", "09:00", "Thursday", "Shukla Shashthi", "dagdha_tithi"),
+    ("2027-01-29", "09:00", "Friday", "Krishna Ashtami", "dagdha_tithi"),
+    ("2027-01-16", "16:30", "Saturday", "Shukla Navami", "dagdha_tithi"),
+    ("2027-04-18", "07:00", "Sunday", "Shukla Dwadashi", "hutashana"),
+    ("2027-04-12", "09:00", "Monday", "Shukla Shashthi", "hutashana"),
+    ("2027-04-13", "09:00", "Tuesday", "Shukla Saptami", "hutashana"),
+    ("2027-04-14", "09:00", "Wednesday", "Shukla Ashtami", "hutashana"),
+    ("2027-04-15", "09:00", "Thursday", "Shukla Navami", "hutashana"),
+    ("2027-01-01", "16:30", "Friday", "Krishna Dashami", "hutashana"),
+    ("2027-04-17", "09:00", "Saturday", "Shukla Ekadashi", "hutashana"),
+])
+def test_every_weekday_tithi_dosha_row(date_str, hhmm, vara, tithi, rule):
+    v = at(date_str, hhmm)
+    assert (v["limbs"]["vara"], v["limbs"]["tithi"]) == (vara, tithi)
+    assert details(v, rule) == [f"{tithi} on a {vara}"]
+
+
+# ---------------------------------------------------------------------------
+# A day flag that could not be answered is a veto (fail closed)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("flag, rule", [
+    ("is_adhik_maasa", "adhika_masa"),
+    ("is_eclipse_day", "eclipse"),
+])
+def test_an_unanswered_day_flag_vetoes(monkeypatch, flag, rule):
+    from bphs_core import lagna_shuddhi
+    real = lagna_shuddhi._ScanDays.locate
+
+    def unanswered(self, date_str, minutes):
+        view, vmins = real(self, date_str, minutes)
+        return {**view, flag: None}, vmins
+
+    assert rule not in rules(at("2027-02-11", "13:20"))
+    monkeypatch.setattr(lagna_shuddhi._ScanDays, "locate", unanswered)
+    assert rule in rules(at("2027-02-11", "13:20"))
+
+
+# ---------------------------------------------------------------------------
+# The no-window fallback names a lagna failure, and only a lagna failure
+# ---------------------------------------------------------------------------
+
+def test_panchanga_pure_tells_a_lagna_veto_from_any_other():
+    lagna_only = _verdict(10)
+    lagna_only.veto("lagna_class", "", lagna=True)
+    other = _verdict(10)
+    other.veto("lagna_class", "", lagna=True)
+    other.veto("rahu_kalam", "")
+    assert lagna_only.panchanga_pure and not other.panchanga_pure
+    assert _verdict(10).panchanga_pure
+
+
+def _lagna_vetoed(m):
+    v = _verdict(10)
+    v.veto("malefic_in_lagna", "", lagna=True)
+    return (m, v)
+
+
+def test_the_fallback_is_served_when_only_the_lagna_fails():
+    samples = [_lagna_vetoed(600 + i) for i in range(5)]
+    entry = vv._lagna_not_clean_entry("2027-02-01", samples, [])
+    assert entry == {
+        "date": "2027-02-01", "status": "panchanga_pure_lagna_not_clean",
+        "band_cap": "Fair", "panchanga_pure_minutes": 5,
+        "reasons": [{"rule": "malefic_in_lagna", "minutes": 5}],
+    }
+
+
+def test_the_fallback_is_not_served_when_the_lagna_passed_somewhere():
+    # A clean minute that bands below Fair: the lagna DID pass, so the date is
+    # not a lagna failure, whatever else kept it from a window.
+    samples = [_lagna_vetoed(600), _sample(601, "Aries", "Libra", "best", 40)]
+    assert vv._lagna_not_clean_entry("2027-02-01", samples, []) is None
+
+
+def test_the_fallback_is_not_served_for_a_panchanga_veto():
+    v = _verdict(10)
+    v.veto("rahu_kalam", "")
+    assert vv._lagna_not_clean_entry("2027-02-01", [(600, v)], []) is None
+    assert vv._lagna_not_clean_entry("2027-02-01", [_lagna_vetoed(600)], [{"x": 1}]) is None
+
+
+# ---------------------------------------------------------------------------
+# Chaturmas (north): Ashadha Shukla Ekadashi to Kartika Shukla Ekadashi
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("date_str, tithi_index, vetoed", [
+    ("2027-07-13", 10, False),     # Ashadha Shukla Dashami: not yet
+    ("2027-07-14", 11, True),      # Ashadha Shukla Ekadashi (Devshayani)
+    ("2027-08-03", 1, True),       # Shravana Pratipada, the day after a new moon
+    ("2027-08-20", 18, True),      # Shravana
+    ("2027-11-08", 10, True),      # Kartika Shukla Dashami: still inside
+    ("2027-11-09", 11, False),     # Kartika Shukla Ekadashi (Prabodhini)
+])
+def test_chaturmas_is_vetoed_for_the_north(date_str, tithi_index, vetoed):
+    v = at(date_str, "09:00", profile="north")
+    assert v["limbs"]["tithi_index"] == tithi_index
+    assert ("chaturmas" in rules(v)) is vetoed
+    assert "chaturmas" not in rules(at(date_str, "09:00"))          # sinhala
+
+
+def test_rules_not_applied_no_longer_claims_chaturmas():
+    out = {r["rule"] for r in vv.RULES_NOT_APPLIED}
+    assert not any("chaturmas" in r or "pitru" in r for r in out)
+    assert "holashtak" in out
+
+
+def test_the_lunar_month_follows_the_new_moon_within_one_vaara():
+    # Monday 2027-08-02 at Colombo: Ashadha's Amavasya until mid-afternoon, then
+    # Shravana Pratipada -- inside one vaara. Evaluated in order on ONE context,
+    # the month must change with the lunation, not stay at the vaara's first.
+    north = vv._Context(COLOMBO, COUPLE, vv.VivahaOptions(profile="north"),
+                        date(2027, 8, 2), date(2027, 8, 2))
+    before = vv.evaluate(north, date(2027, 8, 2), 10 * 60)
+    after = vv.evaluate(north, date(2027, 8, 2), 20 * 60)
+    assert before.limbs["vara"] == after.limbs["vara"] == "Monday"
+    assert (before.limbs["tithi_index"], before.limbs["lunar_month"]) == (30, "Ashadha")
+    assert (after.limbs["tithi_index"], after.limbs["lunar_month"]) == (1, "Shravana")
+    assert "chaturmas" in {x["rule"] for x in after.vetoes}
+
+
+def test_phalguna_is_month_twelve():
+    clock = vv.event_clock.make_clock(5.5, "Asia/Colombo")
+    jd = vv.ls._jd_for_local("2027-03-15", 9 * 60, 5.5)
+    assert vv.lunar_month_at(jd, COLOMBO, clock, date(2027, 3, 15)) == 12
+    assert at("2027-03-15", "09:00", profile="north")["limbs"]["lunar_month"] == "Phalguna"
+
+
+@pytest.mark.parametrize("answer", [RuntimeError("no new moon found"), [13, False, False]])
+def test_an_unanswerable_lunar_month_fails_closed(monkeypatch, answer):
+    def broken(jd, place):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    from types import SimpleNamespace
+
+    # Only this module's reader is broken: the day frame's own Adhika check
+    # (bphs_core.muhurat) keeps the real library.
+    monkeypatch.setattr(vv, "drik", SimpleNamespace(lunar_month=broken))
+    with pytest.raises(muhurat.MuhurtaLimbError):
+        at("2027-08-20", "09:00", profile="north")
+    assert "chaturmas" not in rules(at("2027-08-20", "09:00"))      # not read off the north

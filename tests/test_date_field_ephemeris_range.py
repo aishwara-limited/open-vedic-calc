@@ -982,6 +982,12 @@ def test_no_accepted_lagna_shuddhi_scan_loses_accuracy_at_either_edge(
     ``MIN_SCANNED_DATE`` (before the data, where a Moshier answer is not a loss).
     Measured when the neighbour days were introduced: zero in-span fallback at
     either bound, at every timezone corner, for the solo and the family route.
+
+    The wedding (vivaha) scan builds the same day frame, and adds reads of its
+    own: Venus/Jupiter combustion up to ``combustion_buffer_days`` either side,
+    the eclipse flag of the three dates either side, the limbs at the vaara's
+    sunrise (``limb_reference``) and, for the north profile, the lunar month of
+    Chaturmas. It is probed at both bounds with each of those at its widest.
     """
     failures: list[str] = []
     for day in (MAX_SCANNED_DATE, MIN_SCANNED_DATE):
@@ -989,7 +995,13 @@ def test_no_accepted_lagna_shuddhi_scan_loses_accuracy_at_either_edge(
         cases = [
             ("/v1/muhurat/lagna-shuddhi", _lagna(iso, iso, timezone_offset_hours=tz))
             for tz in _TZ_CORNERS
-        ] + [("/v1/muhurat/family-lagna-shuddhi", _family(iso, iso))]
+        ] + [("/v1/muhurat/family-lagna-shuddhi", _family(iso, iso))] + [
+            ("/v1/muhurat/vivaha", {**_vivaha(iso, iso), "profile": profile,
+                                    "variants": variants})
+            for profile in ("sinhala", "north")
+            for variants in ({}, {"combustion_buffer_days": 15, "eclipse_vedha": "veto",
+                                  "limb_reference": "sunrise"})
+        ]
         for endpoint, body in cases:
             in_span, moshier, total = _in_span_fallback_during(endpoint, body)
             if in_span:

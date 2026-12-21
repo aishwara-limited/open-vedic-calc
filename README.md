@@ -471,11 +471,13 @@ profile's allowed clock hours on each of the venue's civil dates
   weekday-tithi doshas, Tuesday;
 - Vishti, Shakuni, Chatushpada and Naga karanas; Vyatipata, Vaidhriti,
   Vishkumbha, Atiganda, Shula, Ganda and Vyaghata yogas;
-- Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam, each widened
-  by a guard band (2 minutes by default);
+- Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam;
 - Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
 - the forbidden solar months of the profile, 12 hours either side of a
   sankranti, an Adhika month, and an eclipse visible at the venue;
+- for the `north` profile, Chaturmas: from Ashadha Shukla Ekadashi
+  (Devshayani) up to Kartika Shukla Ekadashi (Prabodhini), read from the amanta
+  lunar month of the instant (Pitru paksha lies inside it);
 - the lagna: a rasi lagna and navamsa that are BOTH in the avoided class
   (Aries, Leo, Scorpio, Capricorn, Aquarius; Gemini, Virgo and Libra are best),
   the water-to-fire lagna gandanta, a malefic in the lagna, 7th or 8th, Venus in
@@ -483,6 +485,18 @@ profile's allowed clock hours on each of the venue's civil dates
   7th, and an event lagna 8th from either partner's natal Moon or natal lagna;
 - for **each** partner: a Vipat, Pratyak or Naidhana tara, and the Moon in the
   4th, 8th or 12th from the natal Moon.
+
+Every veto, whatever its rule, is widened by the guard band (`guard_minutes`,
+2 by default): a minute within that many minutes of a vetoed minute is vetoed
+under the same rule, marked `D11`. The band crosses sunrise (a minute of the
+previous vaara is vetoed by a window that opens at the next sunrise), civil
+midnight and the edge of the allowed hours.
+
+`step_seconds` (default 60) is a sampling step, not a resolution: around every
+sample that clears the panchanga, the scan evaluates each minute out to the
+neighbouring samples, so every served window and core begins and ends on a
+minute-exact veto boundary at any step. A coarse step can miss a window that
+lies wholly between two samples; it never serves a vetoed minute.
 
 An instant that clears every veto is scored from 50 by the bonuses and
 penalties of the rule set (weekday, paksha, star tier, tara and chandra bala,
@@ -492,9 +506,12 @@ a window; its core is the longest run of a best-class navamsa. Bands:
 Excellent (80+, no penalty larger than 5), Good (65+), Fair (50+); below 50 is
 not offered. The response holds the top three dates, at most two windows each,
 at least 60 minutes apart, ranked by band, core score, a core of 12 minutes or
-more, Shukla paksha (tamil profile) and then the earlier date and time. A date whose panchanga passes but whose lagna never does is listed under
-`lagna_not_clean_dates` with the lagna rules that failed, capped at Fair and
-never offered as a window.
+more, Shukla paksha (tamil profile) and then the earlier date and time. A date
+with no window whose panchanga passes at some minute, and whose every such
+minute fails a lagna rule, is listed under `lagna_not_clean_dates` with status
+`panchanga_pure_lagna_not_clean` and the lagna rules that failed, capped at Fair
+and never offered as a window. A date where the lagna passes at some minute but
+no window bands Fair or better is not listed there.
 
 `profile` is `sinhala` (default), `tamil` or `north`. Every point where the
 sources disagree is an explicit field of `variants`, named by its disagreement
