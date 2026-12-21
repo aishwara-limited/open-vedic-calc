@@ -15,6 +15,7 @@ from bphs_core import dashas as dashas_mod
 from bphs_core import event_clock, utils
 from bphs_core import lagna_shuddhi as lagna_shuddhi_mod
 from bphs_core import muhurat as muhurat_mod
+from bphs_core import porondam as porondam_mod
 from bphs_core import rashi_drishti as rashi_drishti_mod
 from bphs_core import special_points as sp_mod
 from bphs_core import strength as strength_mod
@@ -62,6 +63,10 @@ from .schemas import (
     MuhurtResponse,
     PersonalDataIn,
     PlanetPlacement,
+    PorondamRequest,
+    PorondamResponse,
+    PoruthamRequest,
+    PoruthamResponse,
     PositionConventionsIn,
     PositionConventionsOut,
     ProfileResponse,
@@ -71,6 +76,11 @@ from .schemas import (
     SourceInfo,
     SpecialPointsResponse,
     SphutaOut,
+    StarMatchCounts,
+    StarMatchExceptionOut,
+    StarMatchOut,
+    StarMatchPersonIn,
+    StarPositionOut,
     StrengthResponse,
     TimeWindow,
     TransitPlanetPlacement,
@@ -980,6 +990,99 @@ def compat_endpoint(req: CompatRequest):
         nakshatra_compatibility=result.nakshatra_compatibility,
         dasha_overlaps=overlaps,
         composite_strength_notes=result.composite_strength_notes,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Star-based compatibility: Tamil porutham (10) and Sinhala porondam (20)
+# ---------------------------------------------------------------------------
+
+def _star_position(person: StarMatchPersonIn) -> porondam_mod.MoonPosition:
+    """The Moon's star and pada, and the birth weekday when it is known.
+
+    A birth is placed by the chart's own Moon -- the unrounded longitude the
+    rasi chart carries, so a Moon a hair before a boundary is not rounded onto
+    it -- and its weekday is the sunrise-to-sunrise vaara at the birthplace.
+    """
+    if person.star is not None:
+        given = person.star
+        weekday = (porondam_mod.WEEKDAYS.index(given.birth_weekday)
+                   if given.birth_weekday is not None else None)
+        return porondam_mod.MoonPosition(
+            star=utils.NAKSHATRAS.index(given.nakshatra) + 1, pada=given.pada, weekday=weekday)
+    p = person.birth
+    _, snapshot = _get_chart(p)
+    moon = snapshot.rasi_chart.get("Moon")
+    # A missing Moon or longitude means a corrupt snapshot: fail loudly rather
+    # than grade a couple on a default star.
+    if moon is None or moon.longitude_abs is None:
+        raise ValueError("Moon longitude absent from the rasi chart; cannot place the star")
+    weekday = porondam_mod.birth_weekday(
+        p.birth_date, p.birth_time, p.latitude, p.longitude, p.timezone_offset_hours)
+    return porondam_mod.position_from_longitude(moon.longitude_abs, weekday)
+
+
+_GRADE_NAMES = {"U": "uttama", "M": "madhyama", "x": "adhama", None: "not_assessed"}
+
+
+def _position_out(position: porondam_mod.MoonPosition) -> StarPositionOut:
+    return StarPositionOut(
+        nakshatra=position.nakshatra, nakshatra_number=position.star, pada=position.pada,
+        sign=position.sign_name, near_boundary=position.near_boundary,
+        birth_weekday=(porondam_mod.WEEKDAYS[position.weekday]
+                       if position.weekday is not None else None),
+    )
+
+
+def _match_out(m: porondam_mod.MatchResult) -> StarMatchOut:
+    return StarMatchOut(key=m.key, number=m.number, name=m.name, grade=_GRADE_NAMES[m.grade],
+                        present=m.present, contested_cell=m.contested_cell, notes=list(m.notes))
+
+
+def _star_match_fields(report: porondam_mod.MatchReport) -> dict:
+    counts = report.counts
+    return dict(
+        variants=list(report.variants),
+        bride=_position_out(report.bride),
+        groom=_position_out(report.groom),
+        star_count=report.star_count,
+        reverse_star_count=report.reverse_star_count,
+        sign_count=report.sign_count,
+        matches=[_match_out(m) for m in report.matches],
+        counts=StarMatchCounts(assessed=counts.assessed, not_assessed=counts.not_assessed,
+                               uttama=counts.uttama, madhyama=counts.madhyama,
+                               adhama=counts.adhama, present=counts.present),
+        exceptions=[
+            StarMatchExceptionOut(
+                id=e.id, applies_to=list(e.applies_to), fault_present=e.fault_present,
+                conditions=[{"condition": c.text, "holds": c.holds} for c in e.conditions])
+            for e in report.exceptions
+        ],
+        flags=list(report.flags),
+    )
+
+
+@app.post("/v1/compat/porutham", response_model=PoruthamResponse, dependencies=AUTH)
+def porutham_endpoint(req: PoruthamRequest):
+    """The Tamil ten poruthams for a named bride and groom: grades and counts, no verdict."""
+    report = porondam_mod.match_tamil(
+        _star_position(req.bride), _star_position(req.groom), req.variants)
+    return PoruthamResponse(
+        **_star_match_fields(report),
+        principal_absent=list(report.principal_absent),
+        nadi=_match_out(report.nadi_line),
+    )
+
+
+@app.post("/v1/compat/porondam", response_model=PorondamResponse, dependencies=AUTH)
+def porondam_endpoint(req: PorondamRequest):
+    """The Sinhala twenty porondam for a named bride and groom: grades and counts, no verdict."""
+    report = porondam_mod.match_sinhala(
+        _star_position(req.bride), _star_position(req.groom), req.variants)
+    return PorondamResponse(
+        **_star_match_fields(report),
+        star_count_28=report.star_count_28,
+        ayusha_difference=report.ayusha_difference,
     )
 
 

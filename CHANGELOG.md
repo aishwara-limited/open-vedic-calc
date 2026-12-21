@@ -29,6 +29,16 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
 
 ### Added
 
+- `POST /v1/compat/porutham` (the Tamil ten poruthams) and
+  `POST /v1/compat/porondam` (the Sinhala twenty porondam): star-based marriage
+  compatibility for a named `bride` and `groom`, each given as a birth or as a
+  nakshatra and pada. Each match is graded `uttama`, `madhyama`, `adhama` or
+  `not_assessed`, with counts over the points assessed; **no verdict** is
+  served. Classical exceptions are reported with whether their conditions hold,
+  never applied. Regional readings are selected by name in `variants` (closed
+  enums; a variant of the other system or two conflicting variants is a
+  `422`). See the README section "Star matching".
+
 - Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day
   from sunrise to the next sunrise, cut wherever the panchaka remainder
   changes (at every lagna, tithi and nakshatra boundary). Each segment is

@@ -241,6 +241,8 @@ Endpoints under `/v1/`:
 | POST | `/transits` | Saturn/Jupiter gochara, Sade Sati, Vedha |
 | POST | `/special-points` | Arudha, Upapada, Atmakaraka, Karakamsa |
 | POST | `/compat` | Ashtakoota (36 points), Mangal dosha, dasha overlaps |
+| POST | `/compat/porutham` | Tamil ten poruthams: per-match grades and counts, no verdict |
+| POST | `/compat/porondam` | Sinhala twenty porondam: per-match grades and counts, no verdict |
 | GET | `/source` | License, source URL, running commit, live ephemeris (`ephe_loaded`, `ephemeris_source`, `ephemeris_license`), live sidereal mode and J2000 ayanamsa (`sidereal_mode`, `ayanamsa_epoch`, `ayanamsa_deg`) |
 
 ### Chart: choosing the position conventions
@@ -491,6 +493,77 @@ on him (v. 47), or when the partner's chart carries the same uncancelled yoga
 popular cancellations (Mars in Aries, Scorpio or Capricorn; an Aries or Scorpio
 lagna or Moon; Mars in the 2nd in Gemini or Virgo) are not applied.
 `tests/test_mangal_dosha_bphs.py` pins every house against every benefic.
+
+### Star matching: porutham (`/v1/compat/porutham`) and porondam (`/v1/compat/porondam`)
+
+Two star-based marriage-compatibility systems, computed from the Moon's
+nakshatra, pada and sign of each partner: the Tamil ten (pathu porutham) at
+`/v1/compat/porutham` and the Sinhala twenty (visi porondam) at
+`/v1/compat/porondam`. They are not the Ashtakoota of `/v1/compat` and share
+none of its point tables: the Vasya table here, for one, is the sign-to-sign
+table of these systems, not the Ashtakoota vasya groups.
+
+**Request.** The pair is ordered and the roles are named: `bride` and `groom`,
+each given in exactly one of two forms —
+
+- `{"birth": {...}}`, the same person fields `/v1/chart` takes. The Moon is the
+  chart's own (its unrounded sidereal longitude, Lahiri), and the birth weekday
+  is the sunrise-to-sunrise vaara at the birthplace (this service's sunrise:
+  disc centre, no refraction). Where the Sun does not rise that day the
+  weekday is `null`.
+- `{"star": {"nakshatra": "Rohini", "pada": 2, "birth_weekday": "Monday"}}`,
+  for a star and pada known from a family record; `birth_weekday` is optional.
+
+A request naming neither role (`person_a`/`person_b`), a person in both forms or
+neither, an unknown key, or a pada outside 1-4 is a `422`. Every count runs
+from the bride: the star count `c` (the same star is 1), the reverse count and
+the sign count `r`, all inclusive. Boundaries are half-open — a Moon exactly on
+a star, pada or sign boundary belongs to the later one — and a Moon within one
+arc-minute of any of them is served with `near_boundary: true`.
+
+**Response.** Per match: `key`, `number`, `name`, `grade` (`uttama`,
+`madhyama`, `adhama` or `not_assessed`), `present` (`true` for uttama or
+madhyama, `null` when not assessed), `contested_cell` and `notes`; then the
+counts over the points assessed (`assessed`, `not_assessed`, `uttama`,
+`madhyama`, `adhama`, `present`). **No verdict is served**: how many matches a
+couple needs is not settled, so the response carries grades and counts and
+nothing that says "good", "acceptable" or "not recommended".
+
+- The Tamil ten are Dinam, Ganam, Mahendram, Stree Deergham, Yoni, Rasi, Rasi
+  Athipathi, Vasiyam, Rajju and Vedhai. `principal_absent` lists any of Dinam,
+  Ganam, Yoni or Rasi graded adhama, and `nadi` is an extra reported line that
+  is never counted among the ten.
+- The Sinhala twenty run Nakath to Graha. Dina (19) needs both birth weekdays
+  and is otherwise not assessed; Graha (20) has no computable rule and is
+  always not assessed, so `assessed` is 18, or 19 with both weekdays.
+  `star_count_28` and `ayusha_difference` are the Ayusha inputs (the 28-star
+  circle, with Abhijit between Uttara Ashadha and Shravana).
+
+**Exceptions are reported, never applied.** Each classical cancellation
+(`T-X2`..`T-X8`, `S-X1`..`S-X8`) is served with the matches it concerns
+(`applies_to`), whether one of them is absent (`fault_present`), and each of
+its conditions with `holds`: `true`, `false`, or `null` when the condition
+needs more than the two stars (chart strength, the Graha point). An exception
+never turns an absent match into a present one.
+
+**The rules and their variants.** The rules are a reconciliation of two
+independent rule specifications, each re-checked against its sources (B. V.
+Raman's *Muhurtha* as tabulated, the Sinhala Wikipedia article on porondam, a
+Lankadeepa column on Ayusha, Tamil- and Sinhala-language pages). Where sources
+disagree the reconciled reading is the default, and every other reading is a
+named variant the caller selects in `variants` — never a silent branch. The
+variant names and the rule each applies are in the field description in
+`app/schemas.py`; a variant of the other system, an unknown name, or two
+variants that answer the same question (for example `V-RASI-R` with
+`V-RASI-B`) is a `422`. `contested_cell: true` marks a couple whose cell the
+sources grade differently or leave ungraded (four Pakshi cells, six Bhuta
+cells, mixed kiri/hara Vruksha and any Revati couple, an Ayusha difference of
+0, four Linga pairs, and the Nakath same star with the bride's pada earlier).
+
+`tests/test_porondam_golden.py` pins thirty couples on which both input
+specifications and the reconciliation agree, plus thirty-two contested couples
+per variant; `tests/test_porondam_rules.py` pins every table, rule, variant and
+edge case (the same star, padas, two-sign stars, boundary degrees).
 
 ### Errors
 

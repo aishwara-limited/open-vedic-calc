@@ -100,6 +100,14 @@ _CASES = {
         lambda t: {"person_a": SAMPLE_A, "person_b": _person(t, SAMPLE_B)},
         ["body", "person_b", "birth_time"], 200,
     ),
+    "/v1/compat/porutham": (
+        lambda t: {"bride": {"birth": SAMPLE_A}, "groom": {"birth": _person(t, SAMPLE_B)}},
+        ["body", "groom", "birth", "birth_time"], 200,
+    ),
+    "/v1/compat/porondam": (
+        lambda t: {"bride": {"birth": _person(t)}, "groom": {"birth": SAMPLE_B}},
+        ["body", "bride", "birth", "birth_time"], 200,
+    ),
 }
 # /v1/compat takes two people; the second position is the row above, this is
 # the first.

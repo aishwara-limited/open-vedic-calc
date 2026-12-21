@@ -382,6 +382,7 @@ _FAMILY_REQ = {"members": [SAMPLE_A, SAMPLE_B], "start_date": "2026-05-26",
                "end_date": "2026-05-26", "activity_category": "generic",
                "step_seconds": 3600}
 _COMPAT_REQ = {"person_a": SAMPLE_A, "person_b": SAMPLE_B}
+_STAR_MATCH_REQ = {"bride": {"birth": SAMPLE_A}, "groom": {"birth": SAMPLE_B}}
 _ELECTIONAL_AND_COMPAT_ROUTES = {
     "/v1/muhurat": (_MUHURAT_REQ, 200),
     "/v1/muhurat/lagna-shuddhi": (_SOLO_REQ, 200),
@@ -389,6 +390,8 @@ _ELECTIONAL_AND_COMPAT_ROUTES = {
     "/v1/muhurat/family-lagna-shuddhi": (_FAMILY_REQ, 200),
     "/v1/muhurat/family-lagna-shuddhi/async": (_FAMILY_REQ, 202),
     "/v1/compat": (_COMPAT_REQ, 200),
+    "/v1/compat/porutham": (_STAR_MATCH_REQ, 200),
+    "/v1/compat/porondam": (_STAR_MATCH_REQ, 200),
 }
 # None is on this list deliberately: on a route that does not serve the selector
 # the KEY is refused whatever its value, so "conventions": null is a 422 there
