@@ -9,6 +9,7 @@ cases: the same star, padas, two-sign stars and boundary degrees.
 """
 from __future__ import annotations
 
+import threading
 from collections import Counter
 from datetime import date, time
 
@@ -181,6 +182,15 @@ def test_a_position_outside_its_range_is_refused(bad):
 def test_a_non_finite_longitude_is_refused(bad):
     with pytest.raises(ValueError):
         pd.position_from_longitude(bad)
+
+
+def test_a_longitude_that_wraps_onto_360_stays_in_the_last_pada():
+    # A tiny negative longitude wraps to exactly 360.0 under Python's float
+    # modulo, so the pada index reaches 108 -- one past the last pada.  It is
+    # the last pada of Revati, never a 28th star.
+    assert (-1e-20) % 360.0 == 360.0   # the clamp is reachable, not dead code
+    position = pd.position_from_longitude(-1e-20)
+    assert (position.star, position.pada, position.sign) == (27, 4, 12)
 
 
 TWO_SIGN_STARS = ("Krittika", "Mrigashira", "Punarvasu", "Uttara Phalguni", "Chitra",
@@ -578,6 +588,13 @@ def test_same_star_in_two_signs_is_graded_by_class_and_flagged():
     assert "same_star_two_signs" not in pd.match_tamil(pos("Krittika", 2), pos("Krittika", 3)).flags
 
 
+def test_sinhala_flags_the_same_star_in_two_signs():
+    # Krittika 1 is in Aries, Krittika 2 in Taurus.
+    report = pd.match_sinhala(pos("Krittika", 1), pos("Krittika", 2))
+    assert report.flags == ("same_star", "same_star_two_signs")
+    assert pd.match_sinhala(pos("Krittika", 2), pos("Krittika", 3)).flags == ("same_star",)
+
+
 @pytest.mark.parametrize("variant,expected", [
     (None, {7: "x", 8: "M", 9: "M", 10: "M", 13: "M", 14: "U", 15: "U", 16: "U"}),
     (V.SD_9, {7: "x", 8: "x", 9: "x", 10: "M", 13: "M", 14: "U", 15: "U", 16: "U"}),
@@ -834,6 +851,31 @@ def test_birth_weekday_is_unknown_where_the_sun_does_not_rise():
     assert pd.birth_weekday(date(2026, 12, 21), time(12, 0), 80.0, 15.0, 1.0) is None
 
 
+def test_birth_weekday_waits_for_the_ephemeris_lock():
+    """The sunrise read enters the Swiss Ephemeris through pyjhora, so it must
+    run under the process-wide ephemeris lock: while another thread holds the
+    lock, a birth_weekday call on a second thread must not complete."""
+    pd.birth_weekday(date(2026, 12, 21), time(12, 0), 6.9, 79.86, 5.5)   # warm-up
+    entered, finished = threading.Event(), threading.Event()
+    got: list[int | None] = []
+
+    def _in_thread() -> None:
+        entered.set()
+        got.append(pd.birth_weekday(date(2026, 12, 21), time(12, 0), 6.9, 79.86, 5.5))
+        finished.set()
+
+    with utils.EPHEMERIS_LOCK:
+        worker = threading.Thread(target=_in_thread, daemon=True)
+        worker.start()
+        assert entered.wait(5)
+        # A warm call takes milliseconds; finishing while the lock is held
+        # means it never asked for the lock.
+        assert not finished.wait(1.0), "birth_weekday ran while another thread held EPHEMERIS_LOCK"
+    assert finished.wait(30), "birth_weekday never completed after the lock was released"
+    worker.join(timeout=30)
+    assert got == [1]
+
+
 # ---------------------------------------------------------------------------
 # Same star, notes, exceptions, principal matches
 # ---------------------------------------------------------------------------
@@ -883,7 +925,7 @@ def test_tamil_exception_conditions():
     assert _exception(report, "T-X7").conditions[0].holds is False
     assert _exception(report, "T-X8").conditions[0].holds is True    # Mahendram present
     assert _exception(report, "T-X8").applies_to == ("dinam", "rasi_athipathi")
-    # Navamsa lords from the pada: Hasta 3 is Libra (Venus), Purva Bhadrapada 4 is Cancer (Moon).
+    # Navamsa lords from the pada: Hasta 3 is Gemini (Mercury), Purva Bhadrapada 4 is Cancer (Moon).
     assert _exception(report, "T-X5").conditions[0].holds is False
     # Same sign, groom's star earlier: T-X7 holds.
     report = pd.match_tamil(pos("Bharani"), pos("Ashwini"))
@@ -894,6 +936,57 @@ def test_tamil_exception_conditions():
     assert report.grade("rasi") == "x"
     assert _exception(report, "T-X4").conditions[0].holds is True
     assert _exception(report, "T-X4").fault_present is True
+
+
+# Each test below pins one exception condition on the couple that separates the
+# condition as stated from its nearest misreading: a bound read as inclusive, a
+# clause dropped, "and" read as "or", "uttama" read as "present".  Each couple
+# was chosen so that the misreading flips the served ``holds``.
+
+def _holds(report, xid):
+    return [c.holds for c in _exception(report, xid).conditions]
+
+
+def test_tamil_x2_needs_a_rakshasa_bride_strictly_beyond_the_14th():
+    # Krittika (Rakshasa) bride, Anuradha groom: Krittika is exactly the 14th
+    # from Anuradha -- not beyond it.
+    report = pd.match_tamil(pos("Krittika"), pos("Anuradha"))
+    assert (pd.STARS[star("Krittika") - 1].gana, (star("Krittika") - star("Anuradha")) % 27 + 1) == (
+        "rakshasa", 14)
+    assert report.grade("ganam") == "x"
+    assert _holds(report, "T-X2") == [False]
+    # Vishakha groom: Krittika is the 15th, beyond the 14th -- it holds.
+    assert _holds(pd.match_tamil(pos("Krittika"), pos("Vishakha")), "T-X2") == [True]
+    # A Deva bride far beyond the 14th (Ashwini is the 27th from Bharani): the
+    # count alone is not enough, the bride must be Rakshasa.
+    assert pd.STARS[star("Ashwini") - 1].gana == "deva"
+    assert _holds(pd.match_tamil(pos("Ashwini"), pos("Bharani")), "T-X2") == [False]
+
+
+def test_tamil_x4_holds_for_mutual_friends_as_well_as_the_same_lord():
+    # Aries (Mars) and Leo (Sun): different lords, each the other's friend.
+    report = pd.match_tamil(pos("Ashwini"), pos("Magha"))
+    assert (pd._lord(report.bride.sign), pd._lord(report.groom.sign)) == ("Mars", "Sun")
+    assert _holds(report, "T-X4") == [True]
+    # Aries (Mars) and Gemini (Mercury): Mars is Mercury's enemy -- it does not hold.
+    assert _holds(pd.match_tamil(pos("Ashwini"), pos("Ardra")), "T-X4") == [False]
+
+
+def test_tamil_x6_needs_mahendram_as_well_as_the_other_three():
+    # Ashwini 1 -> Ashwini 2: Rasi Athipathi, Rasi and Dinam present, Mahendram
+    # absent, over a failing Rajju.
+    report = pd.match_tamil(pos("Ashwini", 1), pos("Ashwini", 2))
+    assert [report.grade(k) for k in ("rasi_athipathi", "rasi", "dinam", "mahendram", "rajju")] == [
+        "U", "U", "M", "x", "x"]
+    assert _exception(report, "T-X6").fault_present is True
+    assert _holds(report, "T-X6") == [False]
+
+
+def test_tamil_x7_needs_the_grooms_star_strictly_earlier():
+    # The same star in the same sign: the groom's star is not earlier.
+    report = pd.match_tamil(pos("Rohini", 1), pos("Rohini", 2))
+    assert report.bride.sign == report.groom.sign
+    assert _holds(report, "T-X7") == [False]
 
 
 def test_each_pada_is_one_navamsa_from_aries():
@@ -942,6 +1035,34 @@ def test_sinhala_exception_conditions_use_present_for_favourable():
     assert [c.holds for c in _exception(report, "S-X4").conditions] == [False, True]
     assert [c.holds for c in _exception(report, "S-X5").conditions] == [False, None]
     assert [c.holds for c in _exception(report, "S-X7").conditions] == [True, None]
+
+
+def test_sinhala_x2_reads_the_lords_as_friendly_only_when_rashyadhipathi_is_uttama():
+    # Aries (Mars) -> Taurus (Venus): Rashyadhipathi madhyama -- present, not uttama.
+    report = pd.match_sinhala(pos("Ashwini"), pos("Krittika", 2))
+    assert [report.grade(k) for k in ("gana", "rashi", "nadi", "rashyadhipathi")] == ["x", "x", "U", "M"]
+    assert _holds(report, "S-X2") == [False, True, False]
+
+
+def test_sinhala_x4_needs_both_rashi_and_vashya():
+    # Rashi madhyama, Vashya adhama: one of the two is not enough.
+    report = pd.match_sinhala(pos("Ashwini", 1), pos("Ashwini", 2))
+    assert (report.grade("rashi"), report.grade("vashya")) == ("M", "x")
+    assert _holds(report, "S-X4") == [False, False]
+
+
+def test_sinhala_x5_needs_mahendra_uttama_as_well():
+    # Aries -> Sagittarius: Rashi and Rashyadhipathi uttama, Mahendra adhama.
+    report = pd.match_sinhala(pos("Ashwini"), pos("Purva Ashadha"))
+    assert [report.grade(k) for k in ("rashi", "rashyadhipathi", "mahendra")] == ["U", "U", "x"]
+    assert _holds(report, "S-X5") == [False, None]
+
+
+def test_sinhala_x7_needs_both_nakath_and_rashi():
+    # Nakath madhyama, Rashi adhama, over a Rashyadhipathi that is not uttama.
+    report = pd.match_sinhala(pos("Ashwini"), pos("Krittika", 2))
+    assert [report.grade(k) for k in ("nakath", "rashi", "rashyadhipathi")] == ["M", "x", "M"]
+    assert _holds(report, "S-X7") == [False, None]
 
 
 # ---------------------------------------------------------------------------

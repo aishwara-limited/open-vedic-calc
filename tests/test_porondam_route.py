@@ -9,12 +9,15 @@ response shape -- which carries grades and counts and never a verdict.
 """
 from __future__ import annotations
 
+from datetime import datetime, time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 from bphs_core import porondam as pd
 from bphs_core import utils
+from bphs_core.chart import Chart, PersonalData
 from tests.conftest import SAMPLE_A, SAMPLE_B
 
 TAMIL = "/v1/compat/porutham"
@@ -163,6 +166,25 @@ def test_an_unknown_top_level_key_is_a_422(client):
     assert r.status_code == 422
 
 
+@pytest.mark.parametrize("path", [TAMIL, SINHALA])
+@pytest.mark.parametrize("role", ["bride", "groom"])
+def test_an_unknown_key_beside_a_person_is_a_422(client, path, role):
+    # A key on the person itself, next to ``star`` -- not inside it, and not at
+    # the top level: a misspelt form name must not be dropped silently.
+    people = {"bride": star("Ashwini", 1), "groom": star("Bharani", 1)}
+    people[role] = {**people[role], "nickname": "a"}
+    r = client.post(path, json=people)
+    assert r.status_code == 422, r.text
+    assert "nickname" in r.text
+
+
+def test_the_tamil_route_serves_the_absent_principal_matches(client):
+    # R05: Dinam and Rasi absent.
+    r = _post(client, TAMIL, star("Purva Bhadrapada", 1), star("Purva Bhadrapada", 4))
+    assert r.status_code == 200, r.text
+    assert r.json()["principal_absent"] == ["dinam", "rasi"]
+
+
 def test_a_birth_is_placed_by_the_charts_own_moon(client):
     for sample in (SAMPLE_A, SAMPLE_B):
         chart = client.post("/v1/chart", json=sample).json()
@@ -172,6 +194,31 @@ def test_a_birth_is_placed_by_the_charts_own_moon(client):
         assert body["bride"]["sign"] == moon["sign"]
         lon = utils.SIGNS.index(moon["sign"]) * 30.0 + moon["degrees"]
         assert body["bride"]["pada"] == pd.position_from_longitude(lon).pada
+
+
+def test_a_birth_is_placed_by_the_unrounded_moon_a_hair_before_a_boundary(client):
+    """The served /v1/chart degrees are rounded; the star match must not be.
+
+    At this birth the Moon is about 0.03 deg short of 40 deg, the end of
+    Krittika: rounded to a tenth of a degree it would land on Rohini 1.  The
+    expected position comes from the chart engine's own unrounded longitude,
+    read here independently of the route.
+    """
+    sample = {**SAMPLE_A, "birth_date": "1950-07-11", "birth_time": "10:50:13"}
+    person = PersonalData(
+        name=sample["name"], birth_date=datetime(1950, 7, 11), birth_time=time(10, 50, 13),
+        birth_place=sample["birth_place"], latitude=sample["latitude"],
+        longitude=sample["longitude"], timezone_offset_hours=sample["timezone_offset_hours"])
+    lon = Chart(person).snapshot().rasi_chart["Moon"].longitude_abs
+    # The case must actually separate the two readings, under either ephemeris.
+    assert 39.95 < lon < 39.99, lon
+    unrounded, rounded = pd.position_from_longitude(lon), pd.position_from_longitude(round(lon, 1))
+    assert (unrounded.star, unrounded.pada) == (3, 4)     # Krittika 4, Taurus
+    assert (rounded.star, rounded.pada) == (4, 1)         # Rohini 1
+    for path in (TAMIL, SINHALA):
+        body = _post(client, path, birth(sample), star("Ashwini", 1)).json()
+        assert (body["bride"]["nakshatra"], body["bride"]["pada"], body["bride"]["sign"]) == (
+            "Krittika", 4, "Taurus"), path
 
 
 def test_a_birth_carries_its_weekday_from_sunrise(client):
