@@ -39,6 +39,17 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   enums; a variant of the other system or two conflicting variants is a
   `422`). See the README section "Star matching".
 
+- **`POST /v1/muhurat/vivaha`**: a wedding muhurta scan for a couple at one
+  venue. Both partners are given by birth star and natal Moon sign; the scan
+  steps through every minute of the profile's allowed hours, applies the
+  wedding rules as vetoes (wedding nakshatras and gandanta padas, Rikta,
+  Amavasya, Tuesday, Vishti and the fixed karanas, Vyatipata and Vaidhriti,
+  Rahu kalam, Yamagandam, Gulika, Durmuhurtam and Varjyam, Venus or Jupiter
+  combust, the lagna's sign class with its navamsa, the event-chart house
+  conditions, ashtama lagna, and each partner's tara and chandra bala), and
+  ranks the clean same-lagna windows. Each disagreement between sources is an
+  explicit request field with a documented default. See the README.
+
 - Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day
   from sunrise to the next sunrise, cut wherever the panchaka remainder
   changes (at every lagna, tithi and nakshatra boundary). Each segment is
@@ -118,6 +129,13 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   `/v1/*` route answers exactly as before. `/healthz` is unchanged.
 
 ### Changed
+
+- **The `marriage` activity of the lagna-shuddhi scans now prefers a Gemini,
+  Virgo or Libra navamsa lagna**, not a fixed-sign one. The wedding texts list
+  those three as the best wedding lagnas and Leo, Scorpio and Aquarius among
+  the ones to avoid, so the old fixed-sign preference rewarded two avoided
+  signs. A fixed-sign navamsa now earns the marriage bonus only by Vargottama
+  or, for Taurus, the benefic-lord fallback.
 
 - The electional scans (`/v1/muhurat/lagna-shuddhi`,
   `/v1/muhurat/family-lagna-shuddhi` and their `/async` forms) take each

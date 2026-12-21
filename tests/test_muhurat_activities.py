@@ -97,8 +97,11 @@ def test_event_navamsha_vargottama_strongest():
 
 
 def test_event_navamsha_sign_nature_from_table():
-    # marriage prefers fixed signs; Taurus is fixed.
-    assert ls._event_navamsha_factor("Taurus", "Aries", "marriage") == (True, 0.05)
+    # marriage prefers the best wedding lagnas (Gemini, Virgo, Libra); a fixed
+    # sign is no longer preferred -- Leo, Scorpio and Aquarius are signs the
+    # wedding texts AVOID, and Leo is malefic-ruled, so it earns nothing.
+    assert ls._event_navamsha_factor("Libra", "Aries", "marriage") == (True, 0.05)
+    assert ls._event_navamsha_factor("Leo", "Aries", "marriage") == (False, 0.0)
     # travel prefers movable; Cancer is movable.
     assert ls._event_navamsha_factor("Cancer", "Aries", "travel") == (True, 0.05)
     # generic has no sign-nature preference → benefic-lagna fallback only.

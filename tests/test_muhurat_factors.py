@@ -89,9 +89,10 @@ def test_event_navamsha_vargottama_is_strongest():
 
 
 def test_event_navamsha_sign_nature_matches_activity():
-    # Travel favours movable signs; marriage favours fixed signs.
+    # Travel favours movable signs; marriage favours the best wedding lagnas.
     assert _event_navamsha_factor("Cancer", "Aries", "travel") == (True, 0.05)   # Cancer movable
-    assert _event_navamsha_factor("Leo", "Aries", "marriage") == (True, 0.05)    # Leo fixed
+    assert _event_navamsha_factor("Virgo", "Aries", "marriage") == (True, 0.05)  # best wedding lagna
+    assert _event_navamsha_factor("Aquarius", "Aries", "marriage") == (False, 0.0)  # avoided, malefic-ruled
 
 
 def test_event_navamsha_benefic_fallback_then_unsuitable():

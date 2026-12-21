@@ -453,6 +453,61 @@ The engine computes this itself; it does not use the library's
 rising-sign table, whose backward search was measured landing days to months
 from the real sign entry.
 
+### Wedding (vivaha) muhurta (`/v1/muhurat/vivaha`)
+
+A wedding is held at one venue for two people, so this scan takes one venue
+(`venue_latitude`, `venue_longitude`, `venue_timezone`, an IANA zone) and both
+partners, each by `birth_nakshatra` and natal `moon_sign` (the star must lie in
+the sign, or 422), with an optional natal `lagna_sign`, and a `role` of `bride`
+or `groom`. No birth data is needed. It steps through every minute of the
+profile's allowed clock hours on each of the venue's civil dates
+`start_date`..`end_date` (the scanned-day span and the
+`MAX_LAGNA_SHUDDHI_DAYS` cap apply) and applies the wedding rules as **vetoes**:
+
+- the eleven wedding nakshatras (Rohini, Mrigashira, Magha, Uttara Phalguni,
+  Hasta, Swati, Anuradha, Mula, Uttara Ashadha, Uttara Bhadrapada, Revati),
+  with Magha pada 1, Mula pada 1 and Revati pada 4 excluded;
+- Amavasya, the Rikta tithis (4, 9, 14), the Dagdha and Hutashana
+  weekday-tithi doshas, Tuesday;
+- Vishti, Shakuni, Chatushpada and Naga karanas; Vyatipata, Vaidhriti,
+  Vishkumbha, Atiganda, Shula, Ganda and Vyaghata yogas;
+- Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam, each widened
+  by a guard band (2 minutes by default);
+- Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
+- the forbidden solar months of the profile, 12 hours either side of a
+  sankranti, an Adhika month, and an eclipse visible at the venue;
+- the lagna: a rasi lagna and navamsa that are BOTH in the avoided class
+  (Aries, Leo, Scorpio, Capricorn, Aquarius; Gemini, Virgo and Libra are best),
+  the water-to-fire lagna gandanta, a malefic in the lagna, 7th or 8th, Venus in
+  the 6th, the Moon in the 6th, 8th or 12th, papa kartari of the lagna or the
+  7th, and an event lagna 8th from either partner's natal Moon or natal lagna;
+- for **each** partner: a Vipat, Pratyak or Naidhana tara, and the Moon in the
+  4th, 8th or 12th from the natal Moon.
+
+An instant that clears every veto is scored from 50 by the bonuses and
+penalties of the rule set (weekday, paksha, star tier, tara and chandra bala,
+lagna class, Vargottama, benefic placements, panchaka-rahita, Abhijit, the
+profile's time preference). Consecutive clean minutes sharing a rasi lagna form
+a window; its core is the longest run of a best-class navamsa. Bands:
+Excellent (80+, no penalty larger than 5), Good (65+), Fair (50+); below 50 is
+not offered. The response holds the top three dates, at most two windows each,
+at least 60 minutes apart, ranked by band, core score, a core of 12 minutes or
+more, Shukla paksha (tamil profile) and then the earlier date and time. A date whose panchanga passes but whose lagna never does is listed under
+`lagna_not_clean_dates` with the lagna rules that failed, capped at Fair and
+never offered as a window.
+
+`profile` is `sinhala` (default), `tamil` or `north`. Every point where the
+sources disagree is an explicit field of `variants`, named by its disagreement
+id in the response's `selectors`: `limb_reference` (D1, limbs at the instant or
+at sunrise), `rikta` (D2), `solar_months` (D3), `purnima` (D4), `tuesday` (D5),
+`ashtami_navami` (D6), `moderate_nakshatras` (D7), `combustion_buffer_days`
+(D8), `eclipse_vedha` (D9), `vishti` (D10), `guard_minutes` (D11), `panchaka`
+(D12), `allowed_hours` (D13), `house_rule` (D15), `janma_tara` (D16),
+`chandra_259` (D17), `dhanu_lagna` (D18) and `lagna_list` (D19). D14 concerns
+only the printed Sinhala names of two tithis and changes no verdict. Rules
+this scan does not apply are listed in every response's `rules_not_applied`.
+A polar venue is the 422 `muhurat_limb_error` of the other muhurat scans.
+
 ### Compatibility (`/v1/compat`)
 
 Ashtakoota is scored for an **ordered** pair: `person_a` is the **groom** (boy)

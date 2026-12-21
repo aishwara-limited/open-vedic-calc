@@ -86,6 +86,13 @@ _INAUSPICIOUS_YOGAS = frozenset({
 _MOVABLE_SIGNS = frozenset({"Aries", "Cancer", "Libra", "Capricorn"})
 _FIXED_SIGNS = frozenset({"Taurus", "Leo", "Scorpio", "Aquarius"})
 _DUAL_SIGNS = frozenset({"Gemini", "Virgo", "Sagittarius", "Pisces"})
+# The best wedding lagnas (Muhurta Chintamani's Vivaha-prakarana as the
+# panchanga publishers apply it): Gemini, Virgo and Libra. A wedding is NOT a
+# "fixed-sign" undertaking -- Leo, Scorpio and Aquarius are among the lagnas the
+# same texts tell a wedding to avoid. The full wedding rule set (sign class of
+# the rasi AND navamsa lagna, house conditions, the couple's gates) lives in
+# bphs_core/vivaha.py; this is the navamsa preference of the generic scan.
+_WEDDING_SIGNS = frozenset({"Gemini", "Virgo", "Libra"})
 # Vara (weekday) classes. The benefic day-lords (Moon/Mercury/Jupiter/Venus)
 # carry auspicious undertakings; Mangala (Tue) and Shani (Sat) are classically
 # avoided for samskaras and beginnings. Commerce/learning lean to Budha/Guru/
@@ -143,12 +150,15 @@ _ACTIVITY_RULES: dict[str, ActivityRule] = {
     "generic": ActivityRule(),
 
     # --- exclusive -------------------------------------------------------
-    # Marriage: permanence (fixed) lagna; benefic days, avoid Mangala/Shani;
-    # HARD veto on eclipse, Adhika Maasa and Bhadra (Vishti karana). Vyatipata/
-    # Vaidhriti are already in the always-avoided yoga set. Amplified lagna-lord
-    # dignity weight (the lord's strength matters most for the union).
+    # Marriage: the best wedding lagnas (Gemini/Virgo/Libra); benefic days,
+    # avoid Mangala/Shani; HARD veto on eclipse, Adhika Maasa and Bhadra
+    # (Vishti karana). Vyatipata/Vaidhriti are scored here only as avoided
+    # yogas (a penalty, not a veto); the wedding vetoes proper -- those yogas,
+    # Rikta, Amavasya, the nakshatra list, combustion, the couple's tara and
+    # chandra bala -- are applied by the dedicated wedding scan,
+    # bphs_core/vivaha.py. Amplified lagna-lord dignity weight.
     "marriage": ActivityRule(
-        sign_nature=_FIXED_SIGNS,
+        sign_nature=_WEDDING_SIGNS,
         prefer_varas=_BENEFIC_VARAS,
         avoid_varas=_MALEFIC_VARAS,
         dignity_weight=1.2,

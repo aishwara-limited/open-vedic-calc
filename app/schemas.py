@@ -1380,3 +1380,135 @@ class PorondamResponse(_StarMatchResponse):
     """The twenty porondam.  No verdict: the passing count is not decided."""
     star_count_28: int
     ayusha_difference: int
+
+
+# ---------------------------------------------------------------------------
+# Wedding (vivaha) muhurta -- one venue, two partners (bphs_core/vivaha.py)
+# ---------------------------------------------------------------------------
+
+SignName = Literal[
+    "Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
+    "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces",
+]
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class VivahaPartner(RefusesConventionsSelector):
+    """One partner, by birth star and natal Moon sign (no birth data needed).
+    The star must lie in the sign; the natal lagna is optional and, when given,
+    adds the ashtama-lagna check from it."""
+    role: Literal["bride", "groom"]
+    birth_nakshatra: NakshatraName
+    moon_sign: SignName
+    lagna_sign: SignName | None = None
+
+
+class VivahaHours(RefusesConventionsSelector):
+    """Allowed clock hours at the venue, [start, end). ``end`` may be 24:00."""
+    start: str = Field(pattern=_HHMM)
+    end: str = Field(pattern=r"^(([01]\d|2[0-3]):[0-5]\d|24:00)$")
+
+
+class VivahaVariants(RefusesConventionsSelector):
+    """Every rule the sources disagree on, by its disagreement id. Each default
+    is the documented default; each alternative is the documented variant."""
+    limb_reference: Literal["instant", "sunrise"] = Field(
+        "instant", description="D1: panchanga limbs at the instant, or at sunrise")
+    rikta: Literal["veto", "penalty"] = Field("veto", description="D2: Rikta tithis")
+    solar_months: Literal["profile", "north", "tamil"] = Field(
+        "profile", description="D3: which forbidden solar-month table applies")
+    purnima: Literal["profile", "veto", "allow"] = Field(
+        "profile", description="D4: Purnima (vetoed by the sinhala profile)")
+    tuesday: Literal["veto", "penalty"] = Field("veto", description="D5: Tuesday")
+    ashtami_navami: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D6: Ashtami/Navami (vetoed by the tamil profile)")
+    moderate_nakshatras: Literal["veto", "allow"] = Field(
+        "veto", description="D7: Ashwini, Chitra, Shravana, Dhanishta")
+    combustion_buffer_days: int = Field(
+        0, ge=0, le=15, description="D8: days either side of Venus/Jupiter combustion")
+    eclipse_vedha: Literal["penalty", "veto", "off"] = Field(
+        "penalty", description="D9: an eclipse within 3 days")
+    vishti: Literal["all", "residence"] = Field(
+        "all", description="D10: veto all Vishti, or only Bhadra on earth")
+    guard_minutes: int = Field(2, ge=0, le=10, description="D11: guard band on veto edges")
+    panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off"] = Field(
+        "profile", description="D12: panchaka-rahita weighting")
+    allowed_hours: VivahaHours | None = Field(
+        None, description="D13: allowed clock hours (profile default when absent)")
+    house_rule: Literal["relaxed", "strict"] = Field(
+        "relaxed", description="D15: benefics in the 7th/8th penalised, or vetoed")
+    janma_tara: Literal["penalty", "veto"] = Field("penalty", description="D16: Janma tara")
+    chandra_259: Literal["paksha", "neutral"] = Field(
+        "paksha", description="D17: chandra bala 2/5/9")
+    dhanu_lagna: Literal["whole", "first_half"] = Field(
+        "whole", description="D18: Sagittarius lagna class")
+    lagna_list: Literal["standard", "alternate"] = Field(
+        "standard", description="D19: which best-lagna list applies")
+
+
+class VivahaMuhurtaRequest(RefusesConventionsSelector):
+    """A wedding muhurta scan: one venue (coordinates and IANA zone), a range of
+    the venue's civil dates, and both partners."""
+    venue_latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    venue_longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    venue_timezone: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_known_zone)]
+    start_date: BoundedScanStartDate
+    end_date: BoundedScanEndDate
+    partners: list[VivahaPartner] = Field(min_length=2, max_length=2)
+    profile: Literal["sinhala", "tamil", "north"] = "sinhala"
+    variants: VivahaVariants = Field(default_factory=VivahaVariants)
+    step_seconds: int = Field(60, ge=60)
+
+
+class VivahaAdjustment(BaseModel):
+    rule: str
+    delta: int
+    detail: str
+    disagreement: str | None = None
+
+
+class VivahaWindow(BaseModel):
+    """Consecutive clean minutes sharing one rasi lagna. Times are venue clock
+    HH:MM; ``end`` and ``core_end`` are exclusive."""
+    date: str
+    start: str
+    end: str
+    core_start: str
+    core_end: str
+    core_minutes: int
+    lagna: str
+    navamsa: str
+    core_score: int
+    min_score: int
+    band: Literal["Excellent", "Good", "Fair"]
+    adjustments: list[VivahaAdjustment]
+    limbs: dict[str, str | int]
+
+
+class VivahaReason(BaseModel):
+    rule: str
+    minutes: int
+
+
+class VivahaUncleanDate(BaseModel):
+    """A date whose panchanga passes at some minute but whose lagna never does."""
+    date: str
+    status: Literal["panchanga_pure_lagna_not_clean"]
+    band_cap: Literal["Fair"]
+    panchanga_pure_minutes: int
+    reasons: list[VivahaReason]
+    nearest_clean_dates: list[str]
+
+
+class VivahaRuleNotApplied(BaseModel):
+    rule: str
+    reason: str
+
+
+class VivahaMuhurtaResponse(BaseModel):
+    windows: list[VivahaWindow]
+    clean_window_count: int
+    lagna_not_clean_dates: list[VivahaUncleanDate]
+    profile: Literal["sinhala", "tamil", "north"]
+    selectors: dict[str, str | int | bool | list[int]]
+    rules_not_applied: list[VivahaRuleNotApplied]
