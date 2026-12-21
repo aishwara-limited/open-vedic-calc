@@ -36,6 +36,7 @@ from bphs_core import (
     lagna_shuddhi,
     muhurat,
     panchaka,
+    porondam,
     profile,
     strength,
     transits,
@@ -132,6 +133,8 @@ def test_every_c_library_entry_point_is_serialized():
         # flag word and node body are per-call arguments, and the thread's
         # sidereal mode is read, so it needs the state as well as the lock.
         utils.natal_positions,
+        # The birth weekday's sunrise read behind the star-matching routes.
+        porondam.birth_weekday,
     ]
     for fn in entry_points:
         assert getattr(fn, "_holds_ephemeris_lock", False), (
