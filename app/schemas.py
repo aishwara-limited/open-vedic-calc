@@ -1,5 +1,5 @@
 from datetime import date, datetime, time
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import (
     AfterValidator,
@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from bphs_core import event_clock
+from bphs_core import porondam as porondam_core
 from bphs_core import utils as core_utils
 from bphs_core.lagna_shuddhi import ActivityCategory
 
@@ -1213,3 +1214,169 @@ class CompatResponse(BaseModel):
     dasha_overlaps: list[DashaOverlap]
     composite_strength_notes: str
 
+
+# --- Star-based compatibility: Tamil porutham (10) and Sinhala porondam (20) ---
+#
+# The closed enums below are DERIVED from the engine (bphs_core.porondam), so
+# the wire cannot offer a variant the engine does not compute, nor a nakshatra
+# or weekday it does not know.  A misspelt name is a 422, never a default.
+
+NakshatraName = Literal[tuple(core_utils.NAKSHATRAS)]  # type: ignore[valid-type]
+WeekdayName = Literal[porondam_core.WEEKDAYS]  # type: ignore[valid-type]
+TamilVariantName = Literal[tuple(  # type: ignore[valid-type]
+    v.value for v in porondam_core.variants_for(porondam_core.TAMIL))]
+SinhalaVariantName = Literal[tuple(  # type: ignore[valid-type]
+    v.value for v in porondam_core.variants_for(porondam_core.SINHALA))]
+StarMatchGrade = Literal["uttama", "madhyama", "adhama", "not_assessed"]
+
+
+def _variant_doc(system: str) -> str:
+    lines = [f"{v.value}: {porondam_core.VARIANT_DESCRIPTIONS[v]}"
+             for v in porondam_core.variants_for(system)]
+    return (
+        "Regional readings to apply instead of the reconciled default, by name. "
+        "Empty (the default) serves the reconciled rule set. A variant of the other "
+        "system, an unknown name, or two variants that answer the same question are "
+        "refused with a 422. " + " | ".join(lines)
+    )
+
+
+class StarPositionIn(RefusesConventionsSelector):
+    """A Moon star and pada read from a family record, instead of a birth."""
+    model_config = ConfigDict(extra="forbid")
+
+    nakshatra: NakshatraName
+    pada: int = Field(ge=1, le=4, strict=True)
+    birth_weekday: WeekdayName | None = Field(
+        default=None,
+        description=(
+            "The weekday of the birth, the day running from sunrise to sunrise. "
+            "Only the Sinhala Dina point reads it; without it (for either partner) "
+            "Dina is served as not assessed."
+        ),
+    )
+
+
+class StarMatchPersonIn(RefusesConventionsSelector):
+    """Exactly one of ``birth`` (the Moon, its star, pada and the birth weekday
+    are computed) or ``star`` (given directly)."""
+    model_config = ConfigDict(extra="forbid")
+
+    birth: PersonalDataIn | None = None
+    star: StarPositionIn | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_form(self):
+        if (self.birth is None) == (self.star is None):
+            raise ValueError("give exactly one of 'birth' or 'star' for each partner")
+        return self
+
+
+_STAR_MATCH_ROLES = (
+    "The pair is ORDERED and named: every count runs from the bride's star to the "
+    "groom's, and most points change when the two are swapped."
+)
+
+
+class _StarMatchRequest(RefusesConventionsSelector):
+    model_config = ConfigDict(extra="forbid")
+
+    bride: StarMatchPersonIn = Field(description="The BRIDE. " + _STAR_MATCH_ROLES)
+    groom: StarMatchPersonIn = Field(description="The GROOM. " + _STAR_MATCH_ROLES)
+
+    SYSTEM: ClassVar[str]
+
+    @model_validator(mode="after")
+    def _variants_are_compatible(self):
+        porondam_core.check_variants(self.SYSTEM, self.variants)
+        return self
+
+
+class PoruthamRequest(_StarMatchRequest):
+    SYSTEM: ClassVar[str] = porondam_core.TAMIL
+    variants: list[TamilVariantName] = Field(
+        default_factory=list, max_length=len(porondam_core.variants_for(porondam_core.TAMIL)),
+        description=_variant_doc(porondam_core.TAMIL))
+
+
+class PorondamRequest(_StarMatchRequest):
+    SYSTEM: ClassVar[str] = porondam_core.SINHALA
+    variants: list[SinhalaVariantName] = Field(
+        default_factory=list, max_length=len(porondam_core.variants_for(porondam_core.SINHALA)),
+        description=_variant_doc(porondam_core.SINHALA))
+
+
+class StarPositionOut(BaseModel):
+    nakshatra: str
+    nakshatra_number: int
+    pada: int
+    sign: str
+    # True within one arc-minute of a star, pada or sign boundary: another
+    # ayanamsa or a slightly different birth time could move the Moon across it.
+    near_boundary: bool
+    birth_weekday: WeekdayName | None
+
+
+class StarMatchOut(BaseModel):
+    key: str
+    number: int
+    name: str
+    grade: StarMatchGrade
+    # True for uttama or madhyama, False for adhama, null when not assessed.
+    present: bool | None
+    # True when this couple falls in a cell the sources grade differently or
+    # leave ungraded; the served grade is the reconciled default.
+    contested_cell: bool
+    notes: list[str]
+
+
+class StarMatchCounts(BaseModel):
+    """Counts over the points assessed; a point not assessed is in none of them."""
+    assessed: int
+    not_assessed: int
+    uttama: int
+    madhyama: int
+    adhama: int
+    present: int
+
+
+class ExceptionConditionOut(BaseModel):
+    condition: str
+    # null: the condition cannot be computed from the two stars.
+    holds: bool | None
+
+
+class StarMatchExceptionOut(BaseModel):
+    """A classical exception (cancellation), REPORTED and never applied: it never
+    changes a grade.  ``fault_present`` says whether a match it concerns is absent."""
+    id: str
+    applies_to: list[str]
+    fault_present: bool
+    conditions: list[ExceptionConditionOut]
+
+
+class _StarMatchResponse(BaseModel):
+    variants: list[str]
+    bride: StarPositionOut
+    groom: StarPositionOut
+    star_count: int
+    reverse_star_count: int
+    sign_count: int
+    matches: list[StarMatchOut]
+    counts: StarMatchCounts
+    exceptions: list[StarMatchExceptionOut]
+    flags: list[str]
+
+
+class PoruthamResponse(_StarMatchResponse):
+    """The ten poruthams.  No verdict: the passing count is not decided."""
+    # Dinam, Ganam, Yoni or Rasi graded adhama.
+    principal_absent: list[str]
+    # Nadi as an extra reported line, never counted among the ten.
+    nadi: StarMatchOut
+
+
+class PorondamResponse(_StarMatchResponse):
+    """The twenty porondam.  No verdict: the passing count is not decided."""
+    star_count_28: int
+    ayusha_difference: int
