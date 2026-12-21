@@ -20,6 +20,7 @@ from bphs_core import special_points as sp_mod
 from bphs_core import strength as strength_mod
 from bphs_core import transits as transits_mod
 from bphs_core import vimshopaka as vimshopaka_mod
+from bphs_core import vivaha as vivaha_mod
 from bphs_core import yogas as yogas_mod
 from bphs_core.chart import Chart, ChartSnapshot, PersonalData, PlanetData
 
@@ -77,6 +78,8 @@ from .schemas import (
     TransitRequest,
     TransitResponse,
     VimshopakaItem,
+    VivahaMuhurtaRequest,
+    VivahaMuhurtaResponse,
     YogaOut,
 )
 
@@ -864,6 +867,45 @@ def lagna_shuddhi_endpoint(req: LagnaShuddhiRequest):
 @app.post("/v1/muhurat/family-lagna-shuddhi", response_model=FamilyLagnaShuddhiResponse, dependencies=AUTH)
 def family_lagna_shuddhi_endpoint(req: FamilyLagnaShuddhiRequest):
     return _prepare_family_lagna_shuddhi(req)()
+
+
+# ---------------------------------------------------------------------------
+# Wedding (vivaha) muhurta: one venue, two partners (bphs_core/vivaha.py).
+#
+# Validation (the date range and its cap, each partner's star lying in the
+# Moon sign given for it) answers 422 before any computation. A day frame the
+# engine cannot build -- a polar day at the venue, for one -- raises
+# MuhurtaLimbError, which the handler above serves as a structured 422.
+# ---------------------------------------------------------------------------
+
+
+@app.post("/v1/muhurat/vivaha", response_model=VivahaMuhurtaResponse, dependencies=AUTH)
+def vivaha_muhurta_endpoint(req: VivahaMuhurtaRequest):
+    _validate_lagna_shuddhi_range(req.start_date, req.end_date)
+    try:
+        partners = tuple(
+            vivaha_mod.Partner(role=p.role, nakshatra=p.birth_nakshatra,
+                               moon_sign=p.moon_sign, lagna_sign=p.lagna_sign)
+            for p in req.partners
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    hours = req.variants.allowed_hours
+    allowed = None
+    if hours is not None:
+        allowed = (lagna_shuddhi_mod._hhmm_to_mins(hours.start),
+                   lagna_shuddhi_mod._hhmm_to_mins(hours.end))
+        if allowed[0] >= allowed[1]:
+            raise HTTPException(status_code=422, detail="allowed_hours start must precede end")
+    options = vivaha_mod.VivahaOptions(
+        profile=req.profile, allowed_hours=allowed,
+        **req.variants.model_dump(exclude={"allowed_hours"}),
+    )
+    result = vivaha_mod.scan_vivaha(
+        vivaha_mod.Venue(req.venue_latitude, req.venue_longitude, 0.0, req.venue_timezone),
+        partners, req.start_date, req.end_date, options, req.step_seconds,
+    )
+    return VivahaMuhurtaResponse(**result)
 
 
 # ---------------------------------------------------------------------------

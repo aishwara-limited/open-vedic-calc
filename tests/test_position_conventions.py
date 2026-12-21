@@ -382,12 +382,21 @@ _FAMILY_REQ = {"members": [SAMPLE_A, SAMPLE_B], "start_date": "2026-05-26",
                "end_date": "2026-05-26", "activity_category": "generic",
                "step_seconds": 3600}
 _COMPAT_REQ = {"person_a": SAMPLE_A, "person_b": SAMPLE_B}
+_VIVAHA_REQ = {
+    "venue_latitude": 6.9, "venue_longitude": 79.8, "venue_timezone": "Asia/Colombo",
+    "start_date": "2026-03-04", "end_date": "2026-03-04",
+    "partners": [
+        {"role": "bride", "birth_nakshatra": "Rohini", "moon_sign": "Taurus"},
+        {"role": "groom", "birth_nakshatra": "Anuradha", "moon_sign": "Scorpio"},
+    ],
+}
 _ELECTIONAL_AND_COMPAT_ROUTES = {
     "/v1/muhurat": (_MUHURAT_REQ, 200),
     "/v1/muhurat/lagna-shuddhi": (_SOLO_REQ, 200),
     "/v1/muhurat/lagna-shuddhi/async": (_SOLO_REQ, 202),
     "/v1/muhurat/family-lagna-shuddhi": (_FAMILY_REQ, 200),
     "/v1/muhurat/family-lagna-shuddhi/async": (_FAMILY_REQ, 202),
+    "/v1/muhurat/vivaha": (_VIVAHA_REQ, 200),
     "/v1/compat": (_COMPAT_REQ, 200),
 }
 # None is on this list deliberately: on a route that does not serve the selector

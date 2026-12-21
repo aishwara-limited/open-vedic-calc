@@ -7,7 +7,9 @@ fallback. ``birth_date`` was not the only date on the wire. NINE further
 ``IsoDateStr`` inputs carried no range check at all — ``at_date``, ``from_date``,
 ``to_date``, and THREE ``start_date``/``end_date`` pairs — and a TENTH,
 ``reference_date``, was missed by the field sweep entirely because it is a
-``date``, not an ``IsoDateStr``, so it never matched that grep. TEN in all, and
+``date``, not an ``IsoDateStr``, so it never matched that grep. TEN in all at
+the time. The wedding muhurta scan (``/v1/muhurat/vivaha``) later added a fourth
+``start_date``/``end_date`` pair, bounded on arrival: TWELVE now, and
 ``_SINGLE_DATE_CASES`` below carries one entry per field.
 
 MEASURED BEFORE THIS CHANGE (base 5e63404, Swiss data present, spying on every
@@ -158,6 +160,15 @@ def _family(start, end, **over):
             **_SCAN_EXTRA, **over}
 
 
+def _vivaha(start, end):
+    return {"venue_latitude": 6.9, "venue_longitude": 79.8,
+            "venue_timezone": "Asia/Colombo", "start_date": start, "end_date": end,
+            "partners": [
+                {"role": "bride", "birth_nakshatra": "Rohini", "moon_sign": "Taurus"},
+                {"role": "groom", "birth_nakshatra": "Anuradha", "moon_sign": "Scorpio"},
+            ]}
+
+
 def _compat(d):
     return {"person_a": SAMPLE_A, "person_b": SAMPLE_B, "reference_date": d}
 
@@ -166,7 +177,7 @@ def _compat(d):
 # otherwise-entirely-valid probe, the (lo, hi) span that binds THIS field). The
 # two builders differ only for /v1/dashas, where the birth-relative cap and the
 # ordering guard would otherwise answer instead of the bound — see
-# _dashas_valid_at. The span is carried per case because the six scanned-day
+# _dashas_valid_at. The span is carried per case because the eight scanned-day
 # fields are bound more tightly than the four point-lookup ones.
 _SINGLE_DATE_CASES = [
     ("at_date", "/v1/transits", "at_date",
@@ -187,6 +198,10 @@ _SINGLE_DATE_CASES = [
      lambda d: _family(d, d), lambda d: _family(d, d), _SCAN_BOUNDS),
     ("family.end_date", "/v1/muhurat/family-lagna-shuddhi", "end_date",
      lambda d: _family(d, d), lambda d: _family(d, d), _SCAN_BOUNDS),
+    ("vivaha.start_date", "/v1/muhurat/vivaha", "start_date",
+     lambda d: _vivaha(d, d), lambda d: _vivaha(d, d), _SCAN_BOUNDS),
+    ("vivaha.end_date", "/v1/muhurat/vivaha", "end_date",
+     lambda d: _vivaha(d, d), lambda d: _vivaha(d, d), _SCAN_BOUNDS),
     ("reference_date", "/v1/compat", "reference_date", _compat, _compat,
      _POINT_BOUNDS),
 ]
@@ -288,16 +303,16 @@ def test_every_request_model_date_field_is_bounded():
     )
 
 
-def test_the_non_birth_date_field_count_is_ten():
+def test_the_non_birth_date_field_count_is_twelve():
     """Pins the number this module's docstring states.
 
-    Ten distinct declaration sites, not ten models: birth_date is declared once
-    on BoundedPersonFields and inherited, while start_date/end_date are declared
-    separately on each of the three scan request models.
+    Twelve distinct declaration sites, not twelve models: birth_date is declared
+    once on BoundedPersonFields and inherited, while start_date/end_date are
+    declared separately on each of the four scan request models.
     """
     non_birth = sorted(k for k in _request_model_date_fields() if k[1] != "birth_date")
-    assert len(non_birth) == 10, (
-        f"expected 10 non-birth date fields on request models, found "
+    assert len(non_birth) == 12, (
+        f"expected 12 non-birth date fields on request models, found "
         f"{len(non_birth)}:\n" + "\n".join(f"  - {m}.{f}" for m, f in non_birth)
         + "\n\nIf a date input was added or removed, update the count in this "
         "module's docstring, app/schemas.py and CLAUDE.md together — and add a "
@@ -313,8 +328,8 @@ def test_the_case_table_covers_every_non_birth_date_field():
         f"case table covers {sorted(covered)} but the request models declare "
         f"{sorted(declared)}; missing {sorted(declared - covered)}"
     )
-    assert len(_SINGLE_DATE_CASES) == 10, (
-        f"expected one case per non-birth date field (10), got {len(_SINGLE_DATE_CASES)}"
+    assert len(_SINGLE_DATE_CASES) == 12, (
+        f"expected one case per non-birth date field (12), got {len(_SINGLE_DATE_CASES)}"
     )
 
 
