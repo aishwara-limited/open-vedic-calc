@@ -158,6 +158,30 @@ def _event_hours(raw: object) -> float:
     return hours
 
 
+def _vaara_sunrises(place: drik.Place, jd: float) -> tuple[float, float]:
+    """``(sunrise, next sunrise)`` of the vaara that begins on the date of the
+    local-clock Julian Day *jd*, each in hours after its OWN date's midnight.
+
+    A vaara runs from one sunrise to the next, about a day later. Where the
+    sunrise moves across local midnight (near the polar circle, on a clock that
+    runs behind the Sun) one date holds two sunrises and, on the way back, one
+    holds none; the first sunrise after each midnight then spans two days, or no
+    time at all. Consecutive sunrises are never half a day from being 24 hours
+    apart, so either reading is told from a real day by its length, and RAISES:
+    that date has no vaara of its own to serve.
+    """
+    rise = _event_hours(drik.sunrise(jd, place)[0])
+    following = _event_hours(drik.sunrise(jd + 1, place)[0])
+    length = 24.0 + following - rise
+    if not 12.0 < length < 36.0:
+        raise ValueError(
+            f"the first sunrises after two consecutive local midnights are "
+            f"{length:.2f} hours apart: the sunrise crosses midnight here, and "
+            f"this date holds {'two sunrises' if length > 36.0 else 'none'}"
+        )
+    return rise, following
+
+
 # Fractions across the combined civil and Vedic day span
 # [min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0, jd_next_rise_utc)]
 # at which _require_rising_sign_table probes utils.sidereal_houses(..., b"P").
@@ -235,9 +259,9 @@ VARJYAM_HOURS_KEY = "_varjyam_hours"
 # message alone rather than from a stack trace.
 _DAY_FRAME_HINT = (
     "the day frame could not be established — the Sun may neither rise nor set "
-    "at this latitude on this date (polar day/night). Every panchanga limb and "
-    "every candidate window is measured from sunrise/sunset, so no time can be "
-    "recommended without it"
+    "at this latitude on this date (polar day/night), or its sunrise may cross "
+    "local midnight. Every panchanga limb and every candidate window is measured "
+    "from sunrise/sunset, so no time can be recommended without it"
 )
 
 # Named on the polar-circle rising-sign error so a polar-latitude request on a
@@ -895,11 +919,20 @@ def compute_muhurat_for_day(
     # exception handler this replaced was unreachable on exactly the input it
     # was written for.
     with _require("sunrise", target_date, "muhurat_sunrise_failed", _DAY_FRAME_HINT):
-        sr_hours = _event_hours(drik.sunrise(jd, place)[0])
+        sr_hours, next_sr_hours = _vaara_sunrises(place, jd)
         sr = float_hours_to_hhmm(sr_hours)
-        next_sr_hours = _event_hours(drik.sunrise(jd + 1, place)[0])
+    # The sunset is the first one AFTER this sunrise, past midnight or not
+    # (utils.sunset_of_day), so it can exceed 24 hours. Every window below is a
+    # share of the day from sunrise to sunset or of the night from sunset to the
+    # next sunrise; were either not positive, the vetoes cut from it would veto
+    # nothing, so such a frame RAISES.
     with _require("sunset", target_date, "muhurat_sunset_failed", _DAY_FRAME_HINT):
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
+        if not sr_hours < ss_hours < 24.0 + next_sr_hours:
+            raise ValueError(
+                f"the sunset ({ss_hours!r} h) does not lie between the sunrise "
+                f"({sr_hours!r} h) and the next one ({24.0 + next_sr_hours!r} h)"
+            )
         ss = float_hours_to_hhmm(ss_hours)
 
     # UTC boundaries of the civil day [midnight_utc, midnight_utc + 1.0] and
