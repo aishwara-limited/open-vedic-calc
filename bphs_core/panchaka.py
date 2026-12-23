@@ -231,8 +231,7 @@ def _vedic_day_frame(place: drik.Place, day: date_type) -> tuple[float, float]:
     """UTC Julian Days of the sunrise that opens *day*'s vaara and of the next
     sunrise, computed exactly as ``compute_muhurat_for_day`` computes them."""
     jd_local_noon = swe.julday(day.year, day.month, day.day, 12.0)
-    rise = muhurat._event_hours(drik.sunrise(jd_local_noon, place)[0])
-    next_rise = muhurat._event_hours(drik.sunrise(jd_local_noon + 1, place)[0])
+    rise, next_rise = muhurat._vaara_sunrises(place, jd_local_noon)
     return (
         muhurat._local_hours_to_utc_jd(day, rise, place.timezone),
         muhurat._local_hours_to_utc_jd(day + timedelta(days=1), next_rise, place.timezone),

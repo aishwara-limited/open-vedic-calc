@@ -115,6 +115,9 @@ def test_every_c_library_entry_point_is_serialized():
         # entry point (see the id-space rationale in bphs_core/utils.py).
         utils.graha_sidereal_longitude,
         utils.graha_ecliptic_latitude,
+        # The sunrise and sunset search behind every day frame, the library's
+        # own windows included (utils.apply_day_frame).
+        utils.next_solar_event,
         # Shadbala's own reads: ascendant and meridian, sunrise and sunset,
         # the equation of time (the classical strength inputs).
         strength.strength_inputs,

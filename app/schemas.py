@@ -839,8 +839,9 @@ class EventPlaceFields(BaseModel):
     (``|latitude| < 90 - true obliquity`` across the civil/Vedic day, ~66.56 deg
     in 2026). Dates reaching the polar circle fail closed with HTTP 422
     ``muhurat_limb_error`` (``limb="sunrise"``/``"sunset"`` on polar day/night
-    dates, or ``limb="panchaka"`` naming the polar-circle rising-sign edge on
-    dates with a real sunrise/sunset). Equatorward of it the panchaka segments
+    dates and on a date that holds two sunrises or none, or ``limb="panchaka"``
+    naming the polar-circle rising-sign edge on dates with a real
+    sunrise/sunset). Equatorward of it the panchaka segments
     read the ascendant only inside the Vedic day, so the sub-circle band where
     the library's backward rising-sign search used to fail (66.56 deg on
     2026-03-20) is served.

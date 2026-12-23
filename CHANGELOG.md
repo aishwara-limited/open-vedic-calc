@@ -160,3 +160,42 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   key is affected. On those routes `"conventions": null` is a `422` as well —
   the key is refused whatever its value; only the two routes that accept the
   field read `null` as "no selector".
+
+### Fixed
+
+- **A day now closes at the sunset that follows its sunrise.** Where the Sun sets
+  after local midnight (a high-latitude summer), `/v1/muhurat` and both
+  electional scans took the first sunset after midnight, which belongs to the day
+  before. That day's windows then ran backwards, and a scan placed them on the
+  next date, each nearly 24 hours long. This gave two wrong answers:
+  - the **first** date of a run of such dates had no Rahu Kala, Yamagandam or
+    Gulika (unless one of them opens at the sunrise itself, as Saturday's Gulika
+    does): at Fairbanks on 2033-06-06 the marriage scan offered 06:28 with
+    `in_rahu_kala` false, inside a Rahu Kala that runs from 06:11 to 08:44;
+  - **every later** date, the one after the run included, was vetoed from sunrise
+    to midnight, so a scan answered `Avoid` or a minute soon after midnight: at
+    Fairbanks on 2027-06-13 the best marriage instant scored 0.0, and it is now
+    13:43 at 0.98.
+
+  `sunset` on 2033-06-06 was served as `00:01`; it is now `00:03`, on the next
+  date. From 15 May to 2 August 2027 this changes 33 dates at Fairbanks, 45 at
+  Dawson City, 18 at Akureyri, 37 at Rovaniemi and 79 at Nome. One date at each of
+  the first three had lost its vetoes; all the others were vetoed from sunrise to
+  midnight.
+- The same search misplaced a sunset that came almost a day after its starting
+  point, by about 20 minutes at 65° N: at Fairbanks on 2027-06-03 the sunset of
+  23:54 was served as 23:36, and every window of the day moved with it. Seven
+  dates at Fairbanks, six at Dawson City and one at Nome in the same season.
+- Where the Sun rises after noon, a day's Rahu Kala, Yamagandam, Gulika,
+  Durmuhurtam and chogadiya were those of the weekday **before**, because the
+  table was read by the weekday in force at noon. They now follow the date's own
+  weekday: at Dawson City on Sunday 2033-12-18 (sunrise 12:25, sunset 16:03) Rahu
+  Kala is 15:36 to 16:03, not Saturday's 13:20 to 13:47. In the winter of 2027-28
+  this changes 40 dates at Dawson City, 32 at Nome and 13 at Akureyri.
+- A date that holds two sunrises, or none, because the sunrise itself crosses
+  local midnight there, has no sunrise-to-sunrise day of its own. It is now a
+  `422` `muhurat_limb_error` (`limb: "sunrise"`) instead of a day of 48 hours or
+  of no length.
+- Everywhere the Sun rises before noon and sets before midnight nothing moves: at six places from 45° S
+  to 60° N the served sunrise and sunset are the same minute as before on every
+  date sampled.

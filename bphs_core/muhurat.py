@@ -158,6 +158,30 @@ def _event_hours(raw: object) -> float:
     return hours
 
 
+def _vaara_sunrises(place: drik.Place, jd: float) -> tuple[float, float]:
+    """``(sunrise, next sunrise)`` of the vaara that begins on the date of the
+    local-clock Julian Day *jd*, each in hours after its OWN date's midnight.
+
+    A vaara runs from one sunrise to the next, about a day later. Where the
+    sunrise moves across local midnight (near the polar circle, on a clock that
+    runs behind the Sun) one date holds two sunrises and, on the way back, one
+    holds none; the first sunrise after each midnight then spans two days, or no
+    time at all. Consecutive sunrises are never half a day from being 24 hours
+    apart, so either reading is told from a real day by its length, and RAISES:
+    that date has no vaara of its own to serve.
+    """
+    rise = _event_hours(drik.sunrise(jd, place)[0])
+    following = _event_hours(drik.sunrise(jd + 1, place)[0])
+    length = 24.0 + following - rise
+    if not 12.0 < length < 36.0:
+        raise ValueError(
+            f"the first sunrises after two consecutive local midnights are "
+            f"{length:.2f} hours apart: the sunrise crosses midnight here, and "
+            f"this date holds {'two sunrises' if length > 36.0 else 'none'}"
+        )
+    return rise, following
+
+
 # Fractions across the combined civil and Vedic day span
 # [min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0, jd_next_rise_utc)]
 # at which _require_rising_sign_table probes utils.sidereal_houses(..., b"P").
@@ -235,9 +259,9 @@ VARJYAM_HOURS_KEY = "_varjyam_hours"
 # message alone rather than from a stack trace.
 _DAY_FRAME_HINT = (
     "the day frame could not be established — the Sun may neither rise nor set "
-    "at this latitude on this date (polar day/night). Every panchanga limb and "
-    "every candidate window is measured from sunrise/sunset, so no time can be "
-    "recommended without it"
+    "at this latitude on this date (polar day/night), or its sunrise may cross "
+    "local midnight. Every panchanga limb and every candidate window is measured "
+    "from sunrise/sunset, so no time can be recommended without it"
 )
 
 # Named on the polar-circle rising-sign error so a polar-latitude request on a
@@ -895,12 +919,31 @@ def compute_muhurat_for_day(
     # exception handler this replaced was unreachable on exactly the input it
     # was written for.
     with _require("sunrise", target_date, "muhurat_sunrise_failed", _DAY_FRAME_HINT):
-        sr_hours = _event_hours(drik.sunrise(jd, place)[0])
+        sr_hours, next_sr_hours = _vaara_sunrises(place, jd)
         sr = float_hours_to_hhmm(sr_hours)
-        next_sr_hours = _event_hours(drik.sunrise(jd + 1, place)[0])
+    # The sunset is the first one AFTER this sunrise, past midnight or not
+    # (utils.sunset_of_day), so it can exceed 24 hours. Every window below is a
+    # share of the day from sunrise to sunset or of the night from sunset to the
+    # next sunrise; were either not positive, the vetoes cut from it would run
+    # backwards and veto the wrong minutes, so such a frame RAISES.
     with _require("sunset", target_date, "muhurat_sunset_failed", _DAY_FRAME_HINT):
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
+        if not sr_hours < ss_hours < 24.0 + next_sr_hours:
+            raise ValueError(
+                f"the sunset ({ss_hours!r} h) does not lie between the sunrise "
+                f"({sr_hours!r} h) and the next one ({24.0 + next_sr_hours!r} h)"
+            )
         ss = float_hours_to_hhmm(ss_hours)
+
+    # The library picks a window table by the weekday in force AT the Julian Day
+    # it is given, counted from sunrise. At ``jd``, local noon, that is still the
+    # day before wherever the Sun rises after noon: Dawson City, 2033-12-18, a
+    # Sunday with its sunrise at 12:25, was served Saturday's Rahu Kala (40 dates
+    # there in the winter of 2027-28, 32 at Nome, 13 at Akureyri). So the windows
+    # are read at an instant of this date's own vaara: halfway from its sunrise to
+    # the midnight that ends the date. (No sunrise served here is past that
+    # midnight: ``_vaara_sunrises`` has refused such a date.)
+    jd_vaara = swe.julday(y, m, d, 0.5 * (sr_hours + 24.0))
 
     # UTC boundaries of the civil day [midnight_utc, midnight_utc + 1.0] and
     # Vedic day [jd_rise_utc, jd_next_rise_utc]. Computed once here from the
@@ -1069,11 +1112,11 @@ def compute_muhurat_for_day(
     # Durmuhurtam reading is the one this engine vetoes on.
     if target_date.weekday() != 2:  # not Wednesday
         with _require("abhijit_muhurta", target_date, "muhurat_abhijit_failed", _AUSPICIOUS_HINT):
-            ab = drik.abhijit_muhurta(jd, place)
+            ab = drik.abhijit_muhurta(jd_vaara, place)
             auspicious.append({"start": ab[0][:5], "end": ab[1][:5], "label": "Abhijit Muhurta"})
 
     with _require("brahma_muhurtha", target_date, "muhurat_brahma_failed", _AUSPICIOUS_HINT):
-        bm = drik.brahma_muhurtha(jd, place)
+        bm = drik.brahma_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(bm[0]), "end": float_hours_to_hhmm(bm[1]), "label": "Brahma Muhurtha"})
 
     # Vijaya Muhurtha is the 11th of the 15 daytime muhurtas (sunrise to
@@ -1091,11 +1134,11 @@ def compute_muhurat_for_day(
     })
 
     with _require("godhuli_muhurtha", target_date, "muhurat_godhuli_failed", _AUSPICIOUS_HINT):
-        gm = drik.godhuli_muhurtha(jd, place)
+        gm = drik.godhuli_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(gm[0]), "end": float_hours_to_hhmm(gm[1]), "label": "Godhuli Muhurtha"})
 
     with _require("nishita_muhurtha", target_date, "muhurat_nishita_failed", _AUSPICIOUS_HINT):
-        nm = drik.nishita_muhurtha(jd, place)
+        nm = drik.nishita_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(nm[0]), "end": float_hours_to_hhmm(nm[1]), "label": "Nishita Muhurtha"})
 
     # 5. Chogadiya windows — the other half of the candidate set (the favourable
@@ -1107,7 +1150,7 @@ def compute_muhurat_for_day(
         "the chogadiya division failed; its favourable windows are half the "
         "candidate minutes a recommendation is chosen from",
     ):
-        gc = drik.gauri_choghadiya(jd, place)
+        gc = drik.gauri_choghadiya(jd_vaara, place)
         for g_type, g_start, g_end in gc:
             label = _CHOGHADIYA_TYPES.get(g_type, "Unknown")
             chogadiya_list.append({"start": g_start[:5], "end": g_end[:5], "label": label})
@@ -1130,19 +1173,19 @@ def compute_muhurat_for_day(
     )
     inauspicious = []
     with _require("rahu_kaalam", target_date, "muhurat_rahu_kaalam_failed", _VETO_HINT):
-        rk = drik.raahu_kaalam(jd, place)
+        rk = drik.raahu_kaalam(jd_vaara, place)
         inauspicious.append({"start": rk[0][:5], "end": rk[1][:5], "label": "Rahu Kala"})
 
     with _require("yamaganda_kaalam", target_date, "muhurat_yamaganda_failed", _VETO_HINT):
-        yg = drik.yamaganda_kaalam(jd, place)
+        yg = drik.yamaganda_kaalam(jd_vaara, place)
         inauspicious.append({"start": yg[0][:5], "end": yg[1][:5], "label": "Yamagandam"})
 
     with _require("gulikai_kaalam", target_date, "muhurat_gulikai_failed", _VETO_HINT):
-        gk = drik.gulikai_kaalam(jd, place)
+        gk = drik.gulikai_kaalam(jd_vaara, place)
         inauspicious.append({"start": gk[0][:5], "end": gk[1][:5], "label": "Gulika"})
 
     with _require("durmuhurtam", target_date, "muhurat_durmuhurtam_failed", _VETO_HINT):
-        dm = drik.durmuhurtam(jd, place)
+        dm = drik.durmuhurtam(jd_vaara, place)
         # dm list of strings in pairs
         if len(dm) >= 2:
             inauspicious.append({"start": dm[0][:5], "end": dm[1][:5], "label": "Durmuhurtam Period 1"})
@@ -1295,7 +1338,7 @@ def compute_muhurat_for_day(
     all_muhur = []
     m30 = None
     with _degradable("all_muhurtas", degraded_limbs, "muhurat_muhurthas_failed"):
-        m30 = drik.muhurthas(jd, place)
+        m30 = drik.muhurthas(jd_vaara, place)
     if m30 is not None:
         if len(m30) != len(_MUHURTA_NAMES):
             raise ValueError(
