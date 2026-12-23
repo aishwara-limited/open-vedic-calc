@@ -6,6 +6,8 @@ instant lies well inside the stretch where its rule holds, so each pin holds und
 both ephemeris runtimes. Synthetic couple: bride Rohini / Moon in Taurus, groom
 Anuradha / Moon in Scorpio.
 """
+from datetime import date
+
 import pytest
 
 from bphs_core import vivaha as vv
@@ -340,6 +342,18 @@ def test_kartari_by_reading():
     assert outcome(at(parting, kartari="any_unless_benefic"), "papa_kartari") == "veto"
 
 
+def test_a_retrograde_malefic_in_the_12th_does_not_close_in():
+    """Delhi, 16 January 2030, 13:31: Saturn in the 12th moves backward and Ketu stands in
+    the 2nd, with no benefic in an angle or trine to cancel them. Were the motion of the one
+    in the 12th ignored, the pair would bar the minute."""
+    v = at("2030-01-16 13:31")
+    houses = v["limbs"]["houses"]
+    assert houses["Saturn"] == 12 and houses["Ketu"] == 2
+    assert not {houses[g] for g in ("Jupiter", "Venus", "Mercury")} & {1, 4, 5, 7, 9, 10}
+    assert outcome(v, "papa_kartari") == [-10]
+    assert outcome(at("2030-01-16 13:31", kartari="any"), "papa_kartari") == "veto"
+
+
 def test_kartari_of_two_weakened_malefics_does_not_close(monkeypatch):
     monkeypatch.setattr(vv, "_weakened", lambda jd, graha, sign: "combust")
     assert outcome(at("2027-05-16 08:35"), "papa_kartari") == [-10]
@@ -390,6 +404,20 @@ def test_the_lagna_sign_is_a_preference_in_the_north():
     assert outcome(at(when, profile="tamil"), "lagna_class") == "veto"
 
 
+def test_the_verse_admits_five_navamsas_and_no_other():
+    """Every navamsa in turn, over one day at Delhi."""
+    day = date(2025, 1, 8)
+    ctx = vv._Context(DELHI, COUPLE, vv.VivahaOptions(profile="north", navamsa_rule="verse_84"),
+                      day, day, exhaustive=True)
+    admitted, refused = set(), set()
+    for m in range(0, 1440, 6):
+        v = ctx.base(day, m)
+        nav = v.limbs["navamsa"]
+        (refused if "navamsa" in {x["rule"] for x in v.vetoes} else admitted).add(nav)
+    assert admitted == {"Gemini", "Virgo", "Libra", "Sagittarius", "Pisces"}
+    assert len(admitted | refused) == 12
+
+
 def test_the_navamsas_of_the_verse_are_a_variant():
     when = "2025-01-08 15:15"
     v = at(when)
@@ -434,12 +462,16 @@ def test_a_named_reading_wins_over_the_profile():
 def test_the_open_questions_name_the_reading_in_force_and_its_alternatives(profile):
     o = vv.VivahaOptions(profile=profile)
     served = o.disputed()
-    assert served and len({x["selector"] for x in served}) == len(served)
+    assert len({(x["rule"], x["disagreement"]) for x in served}) == len(served) > 10
     for x in served:
+        assert x["reason"]
+        if x["disagreement"] is None:                       # a rule no variant moves
+            assert x["selector"] is None and x["alternatives"] == [] and x["in_force"] == "veto"
+            continue
         assert vv.DISAGREEMENT_SELECTORS[x["disagreement"]] == x["selector"]
         assert x["in_force"] == o.selectors()[x["disagreement"]]
-        assert x["alternatives"] and x["in_force"] not in x["alternatives"]
-        assert "profile" not in x["alternatives"] and x["reason"]
+        assert x["in_force"] not in x["alternatives"] and "profile" not in x["alternatives"]
+        assert x["alternatives"] or x["selector"] == "allowed_hours"
         for value in x["alternatives"]:
             vv.VivahaOptions(profile=profile, **{x["selector"]: value})
 
