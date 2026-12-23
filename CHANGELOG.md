@@ -150,6 +150,19 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   lagna of its navamsa chart), and the old one did not. A caller that
   replays stored scans will see these one-minute differences.
 
+- **`is_eclipse_day` is now true on every local date the visible phase of an
+  eclipse touches**, on `POST /v1/muhurat` and in the veto of both electional
+  scans. It used to be true only on the date holding the eclipse's **maximum**.
+  An eclipse lasts hours, so one that crosses local midnight left its other date
+  unflagged, and every activity that excludes eclipses could be offered an
+  instant inside it. Measured: at Sydney the lunar eclipse of 2032-04-25/26 is
+  visible from 22:22 to 04:05 with its maximum at 01:13, and the marriage,
+  travel and business scans of the 25th offered 23:30, inside the umbral phase.
+  They now offer nothing on either date. At 7° N 80° E, 11 of the 26 eclipses
+  visible from 2020 to 2034 cross a local midnight. The visible phase runs from
+  the first contact to the last (for the Moon, the penumbral contacts) while the
+  body is above the horizon. No date that was flagged stops being flagged.
+
 - `conventions` sent to any route that does not serve it is now a `422`
   instead of being silently dropped: every `POST /v1/` route other than
   `/v1/chart` and `/v1/dashas` — `/v1/strength`, `/v1/yogas`,

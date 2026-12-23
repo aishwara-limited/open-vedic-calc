@@ -47,8 +47,8 @@ import pathlib
 import pytest
 import swisseph as swe
 
+from bphs_core import eclipses, panchaka, utils
 from bphs_core import muhurat as m
-from bphs_core import panchaka, utils
 
 PLACE = utils.make_place("Sample City", 7.0, 80.0, 5.5)
 TARGET = dt.date(2026, 5, 26)
@@ -185,16 +185,19 @@ NON_LIMB_DRIK_ATTRS = {"Place", "set_ayanamsa_mode"}
 
 
 def _drik_attrs_used() -> set[str]:
-    """Every ``drik.<attr>`` the muhurat module references, by PARSING it.
+    """Every ``drik.<attr>`` the muhurat module references, by PARSING it, and
+    those of ``bphs_core/eclipses.py``, which holds the finders behind its eclipse
+    limb and guards nothing itself: this module's guard is the only one they have.
 
     A regex over the source would be defeated by the attribute names that appear
     inside this module's (extensive) comments and docstrings; the AST sees only
     real attribute accesses.
     """
-    tree = ast.parse(pathlib.Path(m.__file__).read_text(encoding="utf-8"))
     return {
         node.attr
-        for node in ast.walk(tree)
+        for module in (m, eclipses)
+        for node in ast.walk(
+            ast.parse(pathlib.Path(module.__file__).read_text(encoding="utf-8")))
         if isinstance(node, ast.Attribute)
         and isinstance(node.value, ast.Name)
         and node.value.id == "drik"

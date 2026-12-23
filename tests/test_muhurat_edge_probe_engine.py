@@ -13,22 +13,28 @@ TWO SEPARATE QUESTIONS COME OUT OF THAT, AND THEY HAVE DIFFERENT ANSWERS
 
 **1. Is the eclipse VERDICT wrong when the fallback answers?  No — measured.**
 
-The verdict is a coarse boolean over a day boundary: ``day_start <= t_max <
-day_end``. For it to flip, the two engines would have to place the greatest-
-eclipse instant on opposite sides of a local midnight. Measured over 44 paired
-eclipse events (two in 1800-01-02..1801-07-01, 26 in 2020..2035, 16 in
-2200..2210, none in 2399-12-01..2400-01-10):
+The verdict is a coarse boolean over a day boundary: does the VISIBLE PHASE, from
+its first contact to its last, touch the day? For it to flip, the two engines
+would have to place one of those two ends on opposite sides of a local midnight.
+Measured over 44 paired eclipse events (two in 1800-01-02..1801-07-01, 26 in
+2020..2035, 16 in 2200..2210, none in 2399-12-01..2400-01-10):
 
-    worst |t_max| drift, Swiss vs Moshier    2.714 s
-    closest any t_max came to local midnight   185 s
-    ------------------------------------------------
-    margin                                      68x
-    eclipse-verdict disagreements    0 of 132 days tested
+    worst drift of either end, Swiss vs Moshier    47.3 s
+    closest either end came to local midnight       679 s
+    -----------------------------------------------------
+    margin                                            14x
+
+The 47 s belong to one grazing eclipse, 2027-07-18, whose whole visible phase is
+13 minutes long: near tangency a contact is ill-conditioned. Leaving it aside the
+worst drift is 6.2 s in 2020..2035. (The verdict used to compare the MAXIMUM with
+the day, which is better conditioned and was the wrong question: 11 of the 26
+eclipses of 2020..2035 cross a local midnight at this place, and the date without
+the maximum went unflagged.)
 
 So the fallback answering an eclipse probe does not change the served answer,
 and this module pins that equivalence rather than pretending the probe stays
 inside the files. ``test_eclipse_verdict_is_engine_independent`` compares the two
-engines directly; ``test_no_eclipse_lands_near_a_local_midnight`` pins the margin
+engines directly; ``test_no_visible_phase_ends_near_a_local_midnight`` pins the margin
 that makes the first test's result a property rather than a coincidence.
 
 **2. Does the probe leave the ENGINE degraded afterwards?  It did — that is a
@@ -75,7 +81,7 @@ import pytest
 import swisseph as swe
 from jhora.panchanga import drik
 
-from bphs_core import muhurat, utils
+from bphs_core import eclipses, muhurat, utils
 
 PLACE = drik.Place("sample", 7.0, 80.0, 5.5)
 
@@ -290,6 +296,9 @@ _VERDICT_SAMPLE = [
     datetime.date(2032, 4, 25), datetime.date(2033, 4, 14),
     datetime.date(1800, 4, 9), datetime.date(2400, 1, 9),
     datetime.date(2399, 12, 1), datetime.date(2026, 5, 26),
+    # Two eclipses that cross local midnight, by both of their dates.
+    datetime.date(2023, 10, 28), datetime.date(2023, 10, 29),
+    datetime.date(2025, 9, 7), datetime.date(2025, 9, 8),
 ]
 
 
@@ -362,49 +371,36 @@ def test_eclipse_verdict_is_engine_independent(
     )
 
 
-def test_no_eclipse_lands_near_a_local_midnight(
+def test_no_visible_phase_ends_near_a_local_midnight(
     swiss_ephemeris: int, restored_engine
 ) -> None:
     """The MARGIN behind the test above — why it is a property, not luck.
 
-    The verdict can only differ between engines if an eclipse's greatest phase
-    falls within the inter-engine drift of a local midnight. Measured: the drift
-    is at most 2.714 s, and the closest any eclipse came to a local midnight is
-    185 s. This pins the second number, which is the one that can move: a future
-    ephemeris bump that put an eclipse within a few seconds of midnight would
-    make the equivalence above coincidental, and this test would say so.
+    The verdict can only differ between engines if the first or the last visible
+    contact of an eclipse falls within the inter-engine drift of a local midnight.
+    Measured: the drift is at most 47.3 s, and the closest either end came to a
+    local midnight in this window is 1506 s. This pins the second number, which is
+    the one that can move: a future ephemeris bump that put a contact within a
+    minute of midnight would make the equivalence above coincidental, and this
+    test would say so.
     """
-    drift_seconds = 2.714           # measured worst case, Swiss vs Moshier
+    drift_seconds = 47.3            # measured worst case, Swiss vs Moshier
     required_margin = 10 * drift_seconds
 
-    jd = swe.julday(2020, 1, 1, 0.0)
-    end = swe.julday(2035, 1, 1, 0.0)
-    closest = None
-    events = 0
-    for finder in (drik.next_solar_eclipse, drik.next_lunar_eclipse):
-        cursor, guard = jd, 0
-        while cursor < end and guard < 200:
-            t_max = finder(cursor, PLACE)[1][0]
-            if t_max <= cursor:
-                cursor += 0.05
-                guard += 1
-                continue
-            if t_max >= end:
-                break
-            events += 1
-            _y, _m, _d, fh = swe.revjul(t_max + PLACE.timezone / 24.0)
-            margin = min(fh, 24.0 - fh) * 3600.0
-            if closest is None or margin < closest[0]:
-                closest = (margin, t_max)
-            cursor = t_max + 0.05
-            guard += 1
+    found = eclipses.visible_between(
+        swe.julday(2020, 1, 1, 0.0), swe.julday(2035, 1, 1, 0.0), PLACE)
 
-    assert events >= 20, (
-        f"only {events} eclipse events were found in 2020..2035, too few for "
+    def margin(jd: float) -> float:
+        fh = swe.revjul(jd + PLACE.timezone / 24.0)[3]
+        return min(fh, 24.0 - fh) * 3600.0
+
+    assert len(found) >= 20, (
+        f"only {len(found)} eclipses were found in 2020..2035, too few for "
         "this margin to mean anything. The finders have changed behaviour."
     )
-    assert closest is not None and closest[0] > required_margin, (
-        f"an eclipse now falls {closest[0]:.0f}s from a local midnight, inside "
+    closest = min(margin(jd) for e in found for jd in (e.first, e.last))
+    assert closest > required_margin, (
+        f"a visible contact now falls {closest:.0f}s from a local midnight, inside "
         f"the {required_margin:.0f}s margin this equivalence needs (the measured "
         f"Swiss-vs-Moshier drift is {drift_seconds}s). "
         "test_eclipse_verdict_is_engine_independent can no longer be read as a "

@@ -7,7 +7,7 @@ from typing import NamedTuple
 import swisseph as swe
 from jhora.panchanga import drik
 
-from . import utils
+from . import eclipses, utils
 
 logger = logging.getLogger(__name__)
 
@@ -755,13 +755,18 @@ def _star_windows_in_span(
 
 
 def _is_eclipse_day(target_date: date_type, place: drik.Place) -> bool:
-    """True if a solar OR lunar eclipse is VISIBLE at *place* on this local day.
+    """True if some part of a solar OR lunar eclipse is VISIBLE at *place* on this
+    local day.
 
-    An eclipse not visible at the location carries no grahana dosha, so the
-    location-aware drik.next_*_eclipse finders are used — they skip eclipses not
-    seen from `place` (verified: India sees 2026-03-03 lunar & 2027-08-02 solar,
-    but not the 2026-02-17 / 2026-08-12 solar eclipses). The next-eclipse JD is
-    in ``tret[0]``; we accept it when it falls inside this local calendar day.
+    An eclipse is an interval of hours, so it can cross local midnight: every day
+    its visible phase touches is an eclipse day, not only the one that holds its
+    maximum. (The maximum alone used to decide it, so an eclipse beginning at
+    22:22 and peaking at 01:13 left the evening it began on unflagged, and the
+    scan recommended an instant inside its umbral phase.) The phase, from
+    ``eclipses.visible_between``, runs from the first contact to the last while
+    the body is above the horizon. An eclipse not visible at the location carries
+    no grahana dosha: India sees 2026-03-03 lunar & 2027-08-02 solar, but not the
+    2026-02-17 / 2026-08-12 solar eclipses.
 
     RAISES on a finder failure (project decision 2026-08-17). This used to
     return None for 'eclipse status could not be computed', and the scan then
@@ -776,46 +781,26 @@ def _is_eclipse_day(target_date: date_type, place: drik.Place) -> bool:
     finder returns 2400-01-12 and the solar 2403-05-21, both past the end of the
     shipped files (~2400-01-10). Two consequences, and they are different:
 
-    * The VERDICT is unaffected — it is a coarse `day_start <= t_max < day_end`
-      comparison, and the two engines agree far too closely to move an eclipse
-      across a local midnight (measured: worst drift 2.714 s against a closest
-      approach of 185 s, a 68x margin, 0 disagreements over 132 days).
+    * The VERDICT is unaffected — it is a coarse comparison of the two visible
+      ends with the day's bounds, and the two engines agree far too closely to
+      move either across a local midnight (measured over 44 eclipses: worst drift
+      47 s, on one grazing eclipse, against a closest approach of 679 s).
     * The ENGINE STATE was affected, and that was a real defect. swisseph keeps
       the fallback after an out-of-range read, so the scanned day's OWN Sun and
       Moon — well inside the files — then answered from Moshier with nothing
-      saying so. ``utils.restore_ephemeris_state()`` in the ``finally`` is what
-      closes that; it must cover the ``return True`` and the raising paths too,
-      which is why it is a ``try``/``finally`` and not a trailing call.
+      saying so. ``eclipses.next_visible`` restores the ephemeris state in a
+      ``finally`` after every search, the failing ones included.
 
     Both are pinned by tests/test_muhurat_edge_probe_engine.py.
     """
-    tz = place.timezone
     day_start = swe.julday(
-        target_date.year, target_date.month, target_date.day, 0.0 - tz
+        target_date.year, target_date.month, target_date.day, 0.0 - place.timezone
     )
-    day_end = day_start + 1.0
-    try:
-        for finder in (drik.next_solar_eclipse, drik.next_lunar_eclipse):
-            with _require(
-                "eclipse", target_date, "muhurat_eclipse_check_failed",
-                "the grahana (eclipse) veto could not be verified for this day",
-            ):
-                res = finder(day_start - 2.0, place)
-                t_max = res[1][0]
-                guard = 0
-                # Advance past any eclipse that falls before this day.
-                while t_max < day_start and guard < 60:
-                    res = finder(t_max + 0.05, place)
-                    t_max = res[1][0]
-                    guard += 1
-                if day_start <= t_max < day_end:
-                    return True
-        return False
-    finally:
-        # The searches above deliberately read past the end of the shipped data.
-        # Leaving swisseph on the fallback would silently degrade every LATER
-        # lookup on this day — and on the next day of a range scan.
-        utils.restore_ephemeris_state()
+    with _require(
+        "eclipse", target_date, "muhurat_eclipse_check_failed",
+        "the grahana (eclipse) veto could not be verified for this day",
+    ):
+        return bool(eclipses.visible_between(day_start, day_start + 1.0, place))
 
 
 def _is_adhik_maasa(jd: float, place: drik.Place, target_date: date_type) -> bool:
