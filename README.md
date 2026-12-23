@@ -413,6 +413,19 @@ for a sunrise the wall clock shows as 06:48; the 2026-10-24 panel ends at 07:47
 for a 06:47 sunrise. The panel of the change day itself starts at a sunrise
 after the change and holds no window before it.
 
+### Muhurat: eclipse dates
+
+`is_eclipse_day` on a day of `/v1/muhurat` is true when some part of a solar or
+lunar eclipse is **visible at the place on that local date**, and the electional
+scans exclude such a date for every activity that bars eclipses. An eclipse is an
+interval of hours, so one that crosses local midnight makes both dates eclipse
+dates, not only the one that holds its maximum. The visible phase runs from the
+first contact to the last while the Moon or the Sun is above the horizon: a
+contact below the horizon is replaced by the rise or the set of the body. For the
+Moon the contacts are the penumbral ones, since a penumbral eclipse counts as an
+eclipse here. `bphs_core/eclipses.py` computes the interval; a search that fails
+is a `422` `muhurat_limb_error` (`limb: "eclipse"`), never "no eclipse".
+
 ### Muhurat: panchaka-rahita, per instant
 
 Panchaka-rahita belongs to an instant, not to a day. Add the tithi (1–30 from

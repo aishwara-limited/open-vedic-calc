@@ -996,6 +996,8 @@ class DayMuhurat(BaseModel):
     # an omitted window). ``None`` remains legal so a payload from any other
     # producer still parses, and the consumer-side fail-closed gate that treats
     # it as a veto is unchanged.
+    # True on EVERY local date the visible phase of an eclipse touches (first to
+    # last contact, while the body is up), not only the date of its maximum.
     is_eclipse_day: bool | None = None
     is_adhik_maasa: bool | None = None
     # True when the absolute-veto (Rahu/Yama/Gulika) computation failed → every

@@ -16,6 +16,7 @@ Known reference dates (LAHIRI ayanamsa, the mode the service runs in):
 import datetime as dt
 import typing
 
+import pytest
 import swisseph as swe
 from jhora.panchanga import drik
 
@@ -182,6 +183,45 @@ def test_adhik_maasa_gate_known_dates():
     assert muhurat._is_adhik_maasa(
         swe.julday(2026, 5, 10, 12.0), _DELHI, dt.date(2026, 5, 10)
     ) is False
+
+
+def _eclipse_dates(place, first, days):
+    flags = {first + dt.timedelta(days=k): muhurat._is_eclipse_day(
+        first + dt.timedelta(days=k), place) for k in range(days)}
+    return [d for d, hit in flags.items() if hit]
+
+
+def test_an_eclipse_across_midnight_is_an_eclipse_on_both_dates():
+    """An eclipse is hours long: the flag follows its visible phase, not the date
+    of its maximum. Sydney 2032-04-25/26 is eclipsed from 22:22 to 04:05 with the
+    maximum at 01:13; Chennai 2025-09-07/08 from 20:58 to 02:25, maximum 23:42."""
+    sydney = drik.Place("Sydney", -33.87, 151.21, 10.0)
+    assert _eclipse_dates(sydney, dt.date(2032, 4, 23), 6) == [
+        dt.date(2032, 4, 25), dt.date(2032, 4, 26)]
+    chennai = drik.Place("Chennai", 13.0827, 80.2707, 5.5)
+    assert _eclipse_dates(chennai, dt.date(2025, 9, 5), 6) == [
+        dt.date(2025, 9, 7), dt.date(2025, 9, 8)]
+
+
+def test_only_the_visible_phase_makes_an_eclipse_date():
+    # Colombo, 2027-02-20/21: the penumbral eclipse begins at 02:42 on the 21st.
+    colombo = drik.Place("Colombo", 6.9271, 79.8612, 5.5)
+    assert _eclipse_dates(colombo, dt.date(2027, 2, 18), 6) == [dt.date(2027, 2, 21)]
+    # New York is five hours behind the same contact: it begins on the 20th there
+    # and the last contact is still on the 20th.
+    new_york = drik.Place("New York", 40.7128, -74.006, -5.0)
+    assert _eclipse_dates(new_york, dt.date(2027, 2, 18), 6) == [dt.date(2027, 2, 20)]
+
+
+@pytest.mark.parametrize("activity", ["marriage", "travel", "business"])
+def test_no_instant_is_recommended_while_an_eclipse_is_visible(activity):
+    """The scan used to offer 2032-04-25 23:30 at Sydney, inside the umbral phase:
+    the date held the eclipse's first hours but not its maximum."""
+    out = ls.scan_lagna_shuddhi(-33.87, 151.21, 10.0, None, None, "2032-04-24",
+                                "2032-04-27", activity, 600, "Australia/Sydney")
+    offered = [out["best_instant"], *out["alternatives"], *out["top_samples"]]
+    dates = {s["instant"][:10] for s in offered}
+    assert dates and not dates & {"2032-04-25", "2032-04-26"}, dates
 
 
 def test_eclipse_gate_is_location_aware():
