@@ -13,6 +13,10 @@ answers wrongly in two ways, both at high latitudes in summer:
   starts right after it and swisseph returns the wanted one up to 20 minutes
   early (Fairbanks 2027-06-03: 23:36 for a sunset at 23:54).
 
+In winter the same places met a third fault: the weekday a window table is read
+by was the one in force at the date's NOON, and where the Sun rises after noon
+that is still the day before.
+
 The expected instants here come from an oracle that never calls
 ``swe.rise_trans``: the Sun's altitude, bisected to the horizon.
 """
@@ -219,6 +223,46 @@ def test_every_window_lies_forwards_inside_its_own_day(where):
                 seen[w["label"]] = e - s
                 assert e - s == pytest.approx(expected[w["label"]] * 60, abs=1.1), (day, w)
         assert {"Rahu Kala", "Yamagandam", "Gulika", "Durmuhurtam Period 1"} <= set(seen)
+
+
+# Which part of the day each weekday's window is, from Monday: Rahu Kala,
+# Yamagandam and Gulika in eighths of the day; the first chogadiya of the day.
+_EIGHTHS = {
+    "Rahu Kala": (2, 7, 5, 6, 4, 3, 8),
+    "Yamagandam": (4, 3, 2, 1, 7, 6, 5),
+    "Gulika": (6, 5, 4, 3, 2, 1, 7),
+}
+_FIRST_CHOGADIYA = ("Amrit", "Rog", "Labh", "Shubh", "Chara", "Kaal", "Udveg")
+# The muhurtas (of the day's fifteen) the first Durmuhurtam of each weekday is.
+_FIRST_DURMUHURTAM = (9, 4, 8, 6, 4, 3, 14)
+
+
+@pytest.mark.parametrize("where, first", [
+    (("Dawson City", 64.0601, -139.4333, "America/Dawson"), dt.date(2033, 12, 12)),
+    (("Nome", 64.5011, -165.4064, "America/Nome"), dt.date(2027, 12, 20)),
+    (("Akureyri", 65.6885, -18.1262, "Atlantic/Reykjavik"), dt.date(2027, 12, 20)),
+    (FAIRBANKS, dt.date(2027, 6, 7)),
+    (("Colombo", 6.9271, 79.8612, "Asia/Colombo"), dt.date(2027, 2, 8)),
+], ids=lambda x: x[0] if isinstance(x, tuple) else str(x))
+def test_a_window_table_is_read_by_the_weekday_of_its_own_date(where, first):
+    """Dawson City, Sunday 2033-12-18: sunrise 12:25, sunset 16:03. Sunday's Rahu
+    Kala is the eighth part, 15:36 to 16:03; it was served as Saturday's third
+    part, 13:20 to 13:47, because at noon the Sun had not risen."""
+    assert first.weekday() == 0
+    for k in range(7):
+        day = first + dt.timedelta(days=k)
+        place = _place(where, day)
+        rise, sunset, _ = _true_frame(place, day)
+        length = (sunset - rise) * 60
+        out = muhurat.compute_muhurat_for_day(place, day)
+        placed = lagna_shuddhi._place_day_windows(out, 0)
+        starts = {w["label"]: s for s, _, w in placed["inauspicious_periods"]}
+        for label, parts in _EIGHTHS.items():
+            expected = rise * 60 + (parts[k] - 1) * length / 8
+            assert starts[label] == pytest.approx(expected, abs=1.1), (day, label)
+        expected = rise * 60 + (_FIRST_DURMUHURTAM[k] - 1) * length / 15
+        assert starts["Durmuhurtam Period 1"] == pytest.approx(expected, abs=1.1), day
+        assert out["chogadiya"][0]["label"].split()[0] == _FIRST_CHOGADIYA[k], day
 
 
 @pytest.mark.parametrize("hhmm, flag", [
