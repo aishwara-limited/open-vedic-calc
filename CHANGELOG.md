@@ -166,13 +166,22 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
 - **A day now closes at the sunset that follows its sunrise.** Where the Sun sets
   after local midnight (a high-latitude summer), `/v1/muhurat` and both
   electional scans took the first sunset after midnight, which belongs to the day
-  before. That day's windows then had a negative length, and Rahu Kala,
-  Yamagandam, Gulika and Durmuhurtam vetoed nothing: at Fairbanks on 2033-06-06
-  the marriage scan offered 06:28 with `in_rahu_kala` false, inside a Rahu Kala
-  that runs from 06:11 to 08:44. `sunset` was served as `00:01`; it is now
-  `00:03`, on the next date. From 15 May to 2 August 2027 this changes 33 dates
-  at Fairbanks, 45 at Dawson City, 18 at Akureyri, 37 at Rovaniemi and 79 at
-  Nome.
+  before. That day's windows then ran backwards, and a scan placed them on the
+  next date, each nearly 24 hours long. This gave two wrong answers:
+  - the **first** date of a run of such dates had no Rahu Kala, Yamagandam or
+    Gulika (unless one of them opens at the sunrise itself, as Saturday's Gulika
+    does): at Fairbanks on 2033-06-06 the marriage scan offered 06:28 with
+    `in_rahu_kala` false, inside a Rahu Kala that runs from 06:11 to 08:44;
+  - **every later** date, the one after the run included, was vetoed from sunrise
+    to midnight, so a scan answered `Avoid` or a minute soon after midnight: at
+    Fairbanks on 2027-06-13 the best marriage instant scored 0.0, and it is now
+    13:43 at 0.98.
+
+  `sunset` on 2033-06-06 was served as `00:01`; it is now `00:03`, on the next
+  date. From 15 May to 2 August 2027 this changes 33 dates at Fairbanks, 45 at
+  Dawson City, 18 at Akureyri, 37 at Rovaniemi and 79 at Nome. One date at each of
+  the first three had lost its vetoes; all the others were vetoed from sunrise to
+  midnight.
 - The same search misplaced a sunset that came almost a day after its starting
   point, by about 20 minutes at 65° N: at Fairbanks on 2027-06-03 the sunset of
   23:54 was served as 23:36, and every window of the day moved with it. Seven
