@@ -5,10 +5,12 @@ engine searches for each of them from the date's local midnight, and that search
 answers wrongly in two ways, both at high latitudes in summer:
 
 * where the Sun sets after midnight, the first sunset of a date closed the day
-  BEFORE it. The day then ran from its sunrise back to an earlier sunset, every
-  window cut from it had a negative length, and Rahu kalam, Yamagandam, Gulika
-  and Durmuhurtam vetoed nothing (Fairbanks 2033-06-06: sunset "00:01", hours
-  before the 03:37 sunrise);
+  BEFORE it. The day then ran from its sunrise back to an earlier sunset
+  (Fairbanks 2033-06-06: sunset "00:01", hours before the 03:37 sunrise) and
+  every window cut from it ran backwards. A scan placed those windows on the next
+  date, each nearly 24 hours long. So the first date of a run of such dates lost
+  its Rahu kalam, Yamagandam and Gulika, and every later one was vetoed from
+  sunrise to midnight by the windows of the date before;
 * where the previous sunset fell in the minutes just before midnight, the search
   starts right after it and swisseph returns the wanted one up to 20 minutes
   early (Fairbanks 2027-06-03: 23:36 for a sunset at 23:54).
@@ -126,6 +128,36 @@ def test_the_sunset_of_a_day_is_the_one_that_follows_its_sunrise(where):
         after_midnight += first < rise
     # The faulty dates really are in the sample.
     assert after_midnight >= 15
+
+
+@pytest.mark.parametrize("where, day", [
+    (FAIRBANKS, dt.date(2033, 6, 6)),                   # sunset 00:03 on the 7th
+    (FAIRBANKS, dt.date(2027, 6, 3)),                   # sunset 23:54 on the 3rd
+    (("Colombo", 6.9271, 79.8612, "Asia/Colombo"), dt.date(2027, 2, 11)),
+], ids=["after midnight", "before midnight", "ordinary"])
+def test_an_event_s_three_readings_name_one_instant(where, day):
+    """``[hours after the date's midnight, clock, local-clock Julian Day]``: a
+    sunset at 24:03 on the 6th is 00:03 on the 7th, and its Julian Day is the
+    7th's. It was served a whole day early, from the clock reading alone."""
+    place = _place(where, day)
+    rise, sunset, _ = _true_frame(place, day)
+    for served, hours in ((drik.sunrise(_midnight(day) + 0.5, place), rise),
+                          (drik.sunset(_midnight(day) + 0.5, place), sunset)):
+        assert served[2] == pytest.approx(_midnight(day) + served[0] / 24.0, abs=1.0 / 86400)
+        assert (served[2] - _midnight(day)) * 24.0 == pytest.approx(hours, abs=TOLERANCE_HOURS)
+        y, m, d, _ = swe.revjul(served[2])
+        assert dt.date(y, m, d) == day + dt.timedelta(days=int(hours // 24))
+        # The clock reading is the library's: rounded to the second.
+        seconds = sum(int(x) * k for x, k in zip(served[1][:8].split(":"), (3600, 60, 1)))
+        assert seconds == round((served[0] % 24.0) * 3600)
+
+
+def test_a_date_without_an_event_keeps_the_no_event_sentinel():
+    """No event is Julian Day 0, whichever of the three readings is asked."""
+    place = utils.make_place("80 N", 80.0, 20.0, 2.0)
+    for served in (drik.sunrise(_midnight(dt.date(2027, 6, 21)), place),
+                   drik.sunset(_midnight(dt.date(2027, 6, 21)), place)):
+        assert served[0] < 0 and served[2] == pytest.approx(2.0 / 24.0, abs=1e-6)
 
 
 def test_a_sunset_just_before_midnight_is_not_served_twenty_minutes_early():
@@ -285,6 +317,29 @@ def test_an_instant_inside_a_subpolar_veto_is_vetoed(hhmm, flag):
     assert score == 0
 
 
+def test_a_date_within_a_run_of_late_sunsets_keeps_its_own_vetoes_and_no_others():
+    """Fairbanks, Sunday 2027-06-13, inside the run of 7 June to 9 July: the
+    windows of the 12th, read backwards, vetoed every minute from the 13th's
+    sunrise to its midnight, so the scan had only the minutes just after midnight
+    to answer with (0.0, Avoid). Its own windows are the fifth, seventh and eighth
+    parts of the day, and 13:43 is in none of them."""
+    name, lat, lon, zone = FAIRBANKS
+    day = dt.date(2027, 6, 13)
+    clock = event_clock.make_clock(0.0, zone)
+    days = lagna_shuddhi._ScanDays(name, lat, lon, clock, day, day, None, None)
+    rise, sunset, _ = _true_frame(_place(FAIRBANKS, day), day)
+    eighth = (sunset - rise) * 60 / 8
+    own = [(rise * 60 + (_EIGHTHS[label][6] - 1) * eighth, label) for label in _EIGHTHS]
+    for m in range(int(rise * 60) + 1, 1440):
+        view, minute = days.locate(day.isoformat(), m)
+        served = {w["label"] for w in view["inauspicious_periods"]
+                  if _minutes(w["start"]) <= minute < _minutes(w["end"])} & set(_EIGHTHS)
+        if any(abs(m - edge) < 2 for start, _ in own for edge in (start, start + eighth)):
+            continue                                          # an edge, to the minute
+        assert served == {label for start, label in own if start <= m < start + eighth}, m
+    assert not any(start <= _minutes("13:43") < start + eighth for start, _ in own)
+
+
 # ---------------------------------------------------------------------------
 # A frame that is not one day is refused
 # ---------------------------------------------------------------------------
@@ -335,7 +390,7 @@ def test_a_sunset_outside_its_day_is_refused(monkeypatch, sunset):
     """Colombo, sunrise about 05:55. A search that skipped a night of a few
     minutes would answer with the next day's sunset, and one that began at
     midnight with the previous day's. Either gives a day or a night of negative
-    length, whose windows veto nothing."""
+    length, whose windows veto the wrong minutes."""
     day = dt.date(2033, 6, 6)
     place = utils.make_place("Colombo", 6.9271, 79.8612, 5.5)
     real = drik.sunset

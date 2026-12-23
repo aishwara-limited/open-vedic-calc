@@ -924,8 +924,8 @@ def compute_muhurat_for_day(
     # The sunset is the first one AFTER this sunrise, past midnight or not
     # (utils.sunset_of_day), so it can exceed 24 hours. Every window below is a
     # share of the day from sunrise to sunset or of the night from sunset to the
-    # next sunrise; were either not positive, the vetoes cut from it would veto
-    # nothing, so such a frame RAISES.
+    # next sunrise; were either not positive, the vetoes cut from it would run
+    # backwards and veto the wrong minutes, so such a frame RAISES.
     with _require("sunset", target_date, "muhurat_sunset_failed", _DAY_FRAME_HINT):
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
         if not sr_hours < ss_hours < 24.0 + next_sr_hours:
