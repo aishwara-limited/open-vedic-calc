@@ -192,7 +192,11 @@ def test_every_profile_serves_its_readings_and_its_open_questions(profile):
     assert body["disputed_rules"]
     for x in body["disputed_rules"]:
         assert set(x) == {"rule", "disagreement", "selector", "in_force", "alternatives", "reason"}
-        assert body["selectors"][x["disagreement"]] == x["in_force"]
+        if x["disagreement"] is None:                       # a rule no variant moves
+            assert x["selector"] is None and x["alternatives"] == []
+        else:
+            assert body["selectors"][x["disagreement"]] == x["in_force"]
+    assert any(x["disagreement"] is None for x in body["disputed_rules"])
     assert {x["rule"] for x in body["rules_not_applied"]} >= {
         "nakshatra_vedha", "benefic_cancels_every_fault"}
 
