@@ -810,35 +810,9 @@ def bhavabala_table(inp: StrengthInputs,
 # From a chart to the inputs
 # ---------------------------------------------------------------------------
 
-# A search for a sunrise or sunset is refined from this many days before the
-# event it found (see _next_solar_event).
-_NEAR_SEARCH_DAYS = 0.25
-
-
-def _rise_trans(jd_ut: float, rsmi: int, geopos: tuple[float, float, float]) -> float:
-    res, tret = swe.rise_trans(jd_ut, swe.SUN, rsmi, geopos, 0.0, 0.0,
-                               utils.POSITION_FLAGS)
-    if res != 0:
-        logger.warning("shadbala_undefined reason=no_solar_event rsmi=%s", rsmi)
-        raise ShadbalaUndefinedError(
-            "the Sun does not rise and set at this place around this date, so "
-            "tribhaga, hora and vara bala (BPHS 27.12-13) are undefined"
-        )
-    return tret[0]
-
-
 def _next_solar_event(jd_ut: float, rsmi: int, geopos: tuple[float, float, float]) -> float:
     """The first sunrise or sunset after *jd_ut* on the declared rise/set
-    convention (utils.RISE_FLAGS / SET_FLAGS: the centre of the disc on the
-    horizon, refraction ignored).
-
-    Searched twice when the event lies far from the start. swe.rise_trans
-    started about a day before an event returns it up to about four minutes
-    off at high latitudes (measured: the sunrise of 1947-12-22 at 59.4 S
-    226 s late, of 2019-06-20 at 51.5 N 14 s late), and within 0.1 s when
-    started a quarter of a day or less before it. So an event found more than
-    a quarter of a day after the start is searched for again from a quarter
-    of a day before it.
+    convention (``utils.next_solar_event``), or ``ShadbalaUndefinedError``.
 
     A search can read past the shipped data files: from the last admissible
     birth instant, the sunrise after the birth lies past them. swisseph then
@@ -847,12 +821,16 @@ def _next_solar_event(jd_ut: float, rsmi: int, geopos: tuple[float, float, float
     it ends (utils.restore_ephemeris_state).
     """
     try:
-        event = _rise_trans(jd_ut, rsmi, geopos)
-        if event - jd_ut > _NEAR_SEARCH_DAYS:
-            event = _rise_trans(event - _NEAR_SEARCH_DAYS, rsmi, geopos)
-        return event
+        event = utils.next_solar_event(jd_ut, rsmi, geopos)
     finally:
         utils.restore_ephemeris_state()
+    if event is None:
+        logger.warning("shadbala_undefined reason=no_solar_event rsmi=%s", rsmi)
+        raise ShadbalaUndefinedError(
+            "the Sun does not rise and set at this place around this date, so "
+            "tribhaga, hora and vara bala (BPHS 27.12-13) are undefined"
+        )
+    return event
 
 
 @utils.serialized_ephemeris
