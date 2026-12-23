@@ -224,6 +224,15 @@ declared as `RISE_FLAGS` / `SET_FLAGS` in `bphs_core/utils.py`, distinct from th
 ephemeris frame above, and the service refuses to start if the dependency ever
 builds a different one; `tests/test_rise_set_flags.py` is the contract.
 
+A day opens at the first sunrise after the date's local midnight and closes at the
+first sunset **after that sunrise**. In a high-latitude summer that sunset can
+fall after the next midnight, so a served `sunset` earlier on the clock than
+`sunrise` is on the following date (Fairbanks, 2033-06-06: sunrise `03:37`, sunset
+`00:03`). Every window is a share of that day, or of the night from that sunset to
+the next sunrise. The dependency searches from midnight instead, which returned
+the sunset of the day before; `apply_day_frame` in `bphs_core/utils.py` replaces
+its two functions, and `tests/test_muhurat_day_frame.py` is the contract.
+
 ## API
 
 The API contract is defined in `app/schemas.py` (request/response models) and the
@@ -588,7 +597,9 @@ Two polar-latitude limits produce `muhurat_limb_error` deterministically:
 - **Polar day / polar night (`limb: "sunrise"` or `"sunset"`):** on dates where
   the Sun neither rises nor sets at the event latitude (or on the following
   date, whose sunrise closes the Vedic day), no day frame exists and the
-  request is refused immediately.
+  request is refused immediately. A date on which the sunrise itself crosses
+  local midnight, so that it holds two sunrises or none, is refused as
+  `limb: "sunrise"` too: it has no sunrise-to-sunrise day of its own.
 - **At or beyond the polar circles (`limb: "panchaka"`):** where
   `|latitude| >= 90° - true obliquity` (~66.56° in 2026; ~66.53° in 1800 to
   ~66.61° in 2399, symmetric across North and South) at any point across the

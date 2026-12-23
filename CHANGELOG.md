@@ -160,3 +160,27 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   key is affected. On those routes `"conventions": null` is a `422` as well —
   the key is refused whatever its value; only the two routes that accept the
   field read `null` as "no selector".
+
+### Fixed
+
+- **A day now closes at the sunset that follows its sunrise.** Where the Sun sets
+  after local midnight (a high-latitude summer), `/v1/muhurat` and both
+  electional scans took the first sunset after midnight, which belongs to the day
+  before. That day's windows then had a negative length, and Rahu Kala,
+  Yamagandam, Gulika and Durmuhurtam vetoed nothing: at Fairbanks on 2033-06-06
+  the marriage scan offered 06:28 with `in_rahu_kala` false, inside a Rahu Kala
+  that runs from 06:11 to 08:44. `sunset` was served as `00:01`; it is now
+  `00:03`, on the next date. From 15 May to 2 August 2027 this changes 33 dates
+  at Fairbanks, 45 at Dawson City, 18 at Akureyri, 37 at Rovaniemi and 79 at
+  Nome.
+- The same search misplaced a sunset that came almost a day after its starting
+  point, by about 20 minutes at 65° N: at Fairbanks on 2027-06-03 the sunset of
+  23:54 was served as 23:36, and every window of the day moved with it. Seven
+  dates at Fairbanks, six at Dawson City and one at Nome in the same season.
+- A date that holds two sunrises, or none, because the sunrise itself crosses
+  local midnight there, has no sunrise-to-sunrise day of its own. It is now a
+  `422` `muhurat_limb_error` (`limb: "sunrise"`) instead of a day of 48 hours or
+  of no length.
+- Everywhere the Sun sets before midnight nothing moves: at six places from 45° S
+  to 60° N the served sunrise and sunset are the same minute as before on every
+  date sampled.
