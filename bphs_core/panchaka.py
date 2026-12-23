@@ -297,6 +297,15 @@ def vaara_at(segments: list[dict] | None, jd_utc: float, vedic_day: date_type) -
     return vara
 
 
+def vaara_sunrise(segments: list[dict] | None, jd_utc: float, vedic_day: date_type) -> float:
+    """The UTC Julian Day of the sunrise that opened the vaara holding *jd_utc*,
+    exact where the served ``sunrise`` is cut to its minute. RAISES as
+    :func:`vaara_at` does. *segments* are those of at most three days running, so
+    no two of its vaaras share a weekday."""
+    vara = vaara_at(segments, jd_utc, vedic_day)
+    return min(s["start_jd"] for s in segments or () if s[SEGMENT_VAARA_KEY] == vara)
+
+
 def segment_at(segments: list[dict] | None, jd_utc: float,
                vedic_day: date_type) -> dict:
     """``{remainder, name, is_free}`` of the segment holding *jd_utc*.

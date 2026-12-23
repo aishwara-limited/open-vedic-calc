@@ -553,8 +553,9 @@ no window bands Fair or better is not listed there.
 `profile` is `sinhala` (default), `tamil` or `north`. Every point where the
 sources disagree is an explicit field of `variants`, named by its disagreement
 id in the response's `selectors`: `limb_reference` (D1, the tithi, nakshatra,
-yoga and karana at the instant or at sunrise; the lunar month and the ghati
-either side of a tithi junction are always those of the instant), `rikta` (D2),
+yoga and karana at the instant or at sunrise, to the second and not to the minute
+the sunrise is printed as; the lunar month and the ghati either side of a tithi
+junction are always those of the instant), `rikta` (D2),
 `solar_months` (D3), `purnima` (D4), `tuesday` (D5), `ashtami_navami` (D6),
 `moderate_nakshatras` (D7), `combustion_buffer_days` (D8), `eclipse_vedha`
 (D9), `vishti` (D10), `guard_minutes` (D11), `panchaka` (D12), `allowed_hours`

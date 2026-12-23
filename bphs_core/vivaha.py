@@ -506,7 +506,7 @@ class _Context:
         self._span = (first, last)
         self._exhaustive = exhaustive
         self._masa: dict[tuple[date, int], tuple[int, bool]] = {}
-        self._sunrise_tithi: dict[date, int] = {}
+        self._sunrise_tithi: dict[float, int] = {}
         self._base: dict[tuple[date, int], Verdict] = {}
 
     @functools.cached_property
@@ -532,12 +532,11 @@ class _Context:
                 self._masa[key] = muhurat.lunar_month_at(jd)
         return self._masa[key]
 
-    def sunrise_tithi(self, vedic_day: date, sunrise_hhmm: str) -> int:
-        """The tithi prevailing at the sunrise that opens *vedic_day*."""
-        if vedic_day not in self._sunrise_tithi:
-            self._sunrise_tithi[vedic_day] = _tithi_at(
-                self.jd(vedic_day, ls._hhmm_to_mins(sunrise_hhmm)))
-        return self._sunrise_tithi[vedic_day]
+    def sunrise_tithi(self, sunrise: float) -> int:
+        """The tithi prevailing at the UT instant of a *sunrise*."""
+        if sunrise not in self._sunrise_tithi:
+            self._sunrise_tithi[sunrise] = _tithi_at(sunrise)
+        return self._sunrise_tithi[sunrise]
 
     # An instant is addressed as (its civil date on the venue clock, minutes
     # past that date's midnight ON THAT DATE'S OFFSET, the one in force at its
@@ -727,9 +726,11 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # The four limbs, at the instant (D1 default) or at the vaara's sunrise.
+    # The four limbs, at the instant (D1 default) or at the vaara's sunrise: the
+    # sunrise itself, since a limb can turn within the minute it is printed as.
+    sunrise = panchaka.vaara_sunrise(view.get("panchaka_segments"), jd, vedic_day)
     if o.limb_reference == "sunrise":
-        ref_sun, ref_moon = _sun_moon(ctx.jd(vedic_day, ls._hhmm_to_mins(view["sunrise"])))
+        ref_sun, ref_moon = _sun_moon(sunrise)
     else:
         ref_sun, ref_moon = sun, moon
     limbs = muhurat.panchanga_from_longitudes(ref_sun, ref_moon)
@@ -782,8 +783,7 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if adhika:
         v.veto("adhika_masa", f"Adhika (intercalary) {MASA_NAMES[masa - 1]}")
     if (o.profile == "north"
-            and in_chaturmas(masa, now, ctx.sunrise_tithi(vedic_day, view["sunrise"]),
-                             o.chaturmas_end)):
+            and in_chaturmas(masa, now, ctx.sunrise_tithi(sunrise), o.chaturmas_end)):
         v.veto("chaturmas", f"Chaturmas: {MASA_NAMES[masa - 1]} {muhurat.get_tithi_name(now)}",
                disagreement="D20" if masa == _KARTIKA and now > 10 else None)
     if stop():
@@ -872,13 +872,15 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
         v.adjust("tithi_gandanta", -10, f"first ghati of {muhurat.get_tithi_name(now)}")
 
     # Muhurta bonuses and the profile's time preference.
-    label = ls._label_at(vmins, view.get("auspicious_muhurtas", []))
+    label = next((w["label"] for w in view.get("auspicious_muhurtas", [])
+                  if w["label"] in ("Abhijit Muhurta", "Godhuli Muhurtha")
+                  and _in_window(vmins, w)), None)
     if label == "Abhijit Muhurta":
         v.adjust("abhijit", 5, "Abhijit muhurta")
     if o.profile == "north":
         if label == "Godhuli Muhurtha":
             v.adjust("godhuli", 5, "Godhuli (use with caution)")
-        if vmins >= _after_sunrise(view, view["sunset"]):
+        if vmins > _after_sunrise(view, view["sunset"]):          # printed cut to its minute
             v.adjust("time_preference", 5, "evening or night lagna")
     else:
         lo, hi = _PREFERRED_HOURS[o.profile]

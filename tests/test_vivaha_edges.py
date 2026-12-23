@@ -699,6 +699,126 @@ def test_chaturmas_begins_at_ekadashi_under_either_reference(limb_reference):
 
 
 # ---------------------------------------------------------------------------
+# A vaara opens at its sunrise, not at the minute the sunrise is printed as
+# ---------------------------------------------------------------------------
+
+def _tithi_opens(tithi, near):
+    """The instant tithi 1..15 begins, in the lunation that holds the UT instant
+    *near*: found from the ephemeris alone."""
+    def reached(jd):
+        elongation = (swe.calc_ut(jd, swe.MOON, utils.POSITION_FLAGS)[0][0]
+                      - swe.calc_ut(jd, swe.SUN, utils.POSITION_FLAGS)[0][0]) % 360.0
+        return elongation >= (tithi - 1) * 12.0
+    return solve(reached, near - 0.7, near + 0.7)
+
+
+def _venue_with_sunrise(jd, day, lat, offset):
+    """A venue on a fixed offset whose Sun rises on *day* at the UT instant *jd*."""
+    clock_hours = ((jd + 0.5 + offset / 24) % 1.0) * 24
+    west, east = offset * 15 - 25.0, offset * 15 + 25.0
+    while east - west > 1e-7:
+        lon = (west + east) / 2.0
+        if _eighths(vv.Venue(lat, lon, offset), day)[0] > clock_hours:
+            west = lon                              # the Sun rises too late: go east
+        else:
+            east = lon
+    return vv.Venue(lat, east, offset)
+
+
+def _sunrise_seconds_after(tithi, near, day, offset, seconds=10.0):
+    """A venue whose sunrise on *day* follows the start of *tithi* by *seconds*,
+    in the same clock minute, so the printed sunrise reads before that start."""
+    start = _tithi_opens(tithi, near)
+    assert 5.0 < start_second(start) < 45.0
+    venue = _venue_with_sunrise(start + seconds / 86400, day, 10.0, offset)
+    sunrise = _eighths(venue, day)[0]
+    assert abs(sunrise * 3600 - local_seconds(start, offset) - seconds) < 1.0
+    return venue
+
+
+def start_second(jd):
+    return ((jd + 0.5) % 1.0) * 86400.0 % 60.0
+
+
+def test_sunrise_limbs_are_those_of_the_sunrise_not_of_its_printed_minute():
+    """Fairbanks 2026-03-11: the Sun rises at 08:30:57 and Mula begins at 08:30:26.
+    Read at 08:30:00, the whole vaara was Jyeshtha."""
+    sunrise = _eighths(FAIRBANKS, date(2026, 3, 11))[0]
+    assert hhmm(int(sunrise * 60)) == "08:30" and sunrise * 60 % 1 > 0.8
+    for time in ("08:31", "12:00", "23:30"):
+        limbs = at("2026-03-11", time, FAIRBANKS, limb_reference="sunrise")["limbs"]
+        assert (limbs["nakshatra"], limbs["pada"]) == ("Mula", 1), time
+
+
+def test_a_rikta_tithi_that_begins_in_the_sunrise_minute_bars_the_vaara():
+    # Phalguna Shukla Chaturthi begins 10 seconds before the sunrise (06:08 there).
+    day = date(2027, 3, 11)
+    venue = _sunrise_seconds_after(4, swe.julday(2027, 3, 11, 10.0), day, -4.0)
+    for time in ("06:09", "12:00", "20:00"):
+        v = at("2027-03-11", time, venue, limb_reference="sunrise")
+        assert v["limbs"]["tithi_index"] == 4 and "rikta_tithi" in rules(v), time
+
+
+def test_the_minute_of_a_sunrise_opens_in_the_vaara_before_it():
+    """That minute opens before the Sun rises, so its limbs are the ones the Sun
+    rose with the day before, as its weekday is."""
+    venue = _sunrise_seconds_after(4, swe.julday(2027, 3, 11, 10.0), date(2027, 3, 11), -4.0)
+    v = at("2027-03-11", "06:08", venue, limb_reference="sunrise", guard_minutes=0)
+    assert v["limbs"]["vara"] == "Wednesday"
+    assert v["limbs"]["tithi_index"] == at(
+        "2027-03-10", "12:00", venue, limb_reference="sunrise")["limbs"]["tithi_index"] == 2
+
+
+def test_chaturmas_ends_at_a_sunrise_that_dwadashi_beats_by_seconds():
+    # Kartika Shukla Dwadashi begins 10 seconds before the sunrise (06:42 there):
+    # it prevails at that sunrise, so the vaara is open.
+    day = date(2027, 11, 10)
+    venue = _sunrise_seconds_after(12, swe.julday(2027, 11, 10, 3.7), day, 3.0)
+    before = at("2027-11-10", "06:30", venue, profile="north")
+    assert before["limbs"]["tithi_index"] == 11 and "chaturmas" in rules(before)
+    for time in ("06:50", "12:00", "20:00"):
+        v = at("2027-11-10", time, venue, profile="north")
+        assert v["limbs"]["tithi_index"] == 12 and "chaturmas" not in rules(v), time
+
+
+# ---------------------------------------------------------------------------
+# A bonus window holds the minutes that open inside it
+# ---------------------------------------------------------------------------
+
+def _night_hours(venue, day):
+    parts, following = _eighths(venue, day), _eighths(venue, day + timedelta(days=1))
+    return following[0] + 24.0 - parts[8]
+
+
+@pytest.mark.parametrize("venue, day", [
+    (COLOMBO, date(2027, 2, 12)), (COLOMBO, date(2027, 6, 18)), (CHENNAI, date(2027, 9, 10)),
+    (LONDON, date(2027, 5, 14)), (LONDON, date(2027, 11, 26)), (SYDNEY, date(2027, 1, 15))])
+def test_abhijit_and_godhuli_follow_the_sun_to_the_minute(venue, day):
+    """Both windows are printed cut to the minute. A minute earns the bonus when it
+    OPENS inside the true window: not the one the window begins in, but the one it
+    ends in."""
+    parts = _eighths(venue, day)
+    rise, sets = parts[0] * 60, parts[8] * 60
+    muhurta, night_muhurta = (sets - rise) / 15, _night_hours(venue, day) * 60 / 15
+    windows = {"abhijit": (rise + 7 * muhurta, rise + 8 * muhurta),
+               "godhuli": (sets - muhurta / 4, sets + night_muhurta / 4)}
+    for rule, edges in windows.items():
+        for edge, inside_after in zip(edges, (True, False)):
+            assert 1.0 < edge * 60 % 60 < 59.0, (rule, "an edge too close to a whole minute")
+            for minute, after in ((int(edge), False), (int(edge) + 1, True)):
+                v = at(day.isoformat(), hhmm(minute), venue, profile="north")
+                assert (adjusted(v, rule) == [5]) is (after is inside_after), (rule, hhmm(minute))
+
+
+def test_the_evening_begins_after_the_sunset():
+    sunset = _eighths(COLOMBO, date(2027, 2, 12))[8] * 60
+    assert 0.02 < sunset % 1 < 0.98
+    for minute, earned in ((int(sunset), []), (int(sunset) + 1, [5])):
+        v = at("2027-02-12", hhmm(minute), profile="north")
+        assert adjusted(v, "time_preference") == earned, hhmm(minute)
+
+
+# ---------------------------------------------------------------------------
 # Two partners of one role
 # ---------------------------------------------------------------------------
 
