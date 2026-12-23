@@ -229,7 +229,8 @@ first sunset **after that sunrise**. In a high-latitude summer that sunset can
 fall after the next midnight, so a served `sunset` earlier on the clock than
 `sunrise` is on the following date (Fairbanks, 2033-06-06: sunrise `03:37`, sunset
 `00:03`). Every window is a share of that day, or of the night from that sunset to
-the next sunrise. The dependency searches from midnight instead, which returned
+the next sunrise, taken from the table of the date's own weekday even where the
+Sun rises after noon. The dependency searches from midnight instead, which returned
 the sunset of the day before; `apply_day_frame` in `bphs_core/utils.py` replaces
 its two functions, and `tests/test_muhurat_day_frame.py` is the contract.
 

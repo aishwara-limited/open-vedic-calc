@@ -177,10 +177,16 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   point, by about 20 minutes at 65° N: at Fairbanks on 2027-06-03 the sunset of
   23:54 was served as 23:36, and every window of the day moved with it. Seven
   dates at Fairbanks, six at Dawson City and one at Nome in the same season.
+- Where the Sun rises after noon, a day's Rahu Kala, Yamagandam, Gulika,
+  Durmuhurtam and chogadiya were those of the weekday **before**, because the
+  table was read by the weekday in force at noon. They now follow the date's own
+  weekday: at Dawson City on Sunday 2033-12-18 (sunrise 12:25, sunset 16:03) Rahu
+  Kala is 15:36 to 16:03, not Saturday's 13:20 to 13:47. In the winter of 2027-28
+  this changes 40 dates at Dawson City, 32 at Nome and 13 at Akureyri.
 - A date that holds two sunrises, or none, because the sunrise itself crosses
   local midnight there, has no sunrise-to-sunrise day of its own. It is now a
   `422` `muhurat_limb_error` (`limb: "sunrise"`) instead of a day of 48 hours or
   of no length.
-- Everywhere the Sun sets before midnight nothing moves: at six places from 45° S
+- Everywhere the Sun rises before noon and sets before midnight nothing moves: at six places from 45° S
   to 60° N the served sunrise and sunset are the same minute as before on every
   date sampled.
