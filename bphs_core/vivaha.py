@@ -7,7 +7,9 @@ instant for one person and treats most classical wedding doshas as soft
 penalties. A wedding muhurta is stricter: the classical texts (Muhurta
 Chintamani's Vivaha-prakarana, as the panchanga publishers apply it) name the
 conditions under which a marriage is simply not performed. This module applies
-them as VETOES, for both partners at once, at one venue:
+them as VETOES, for both partners at once, at one venue. The traditions differ
+on which of these are vetoes and which only lower the score, so each profile has
+its own column of defaults (``_PROFILE_DEFAULTS``), every one with its source:
 
 * the eleven wedding nakshatras, with the gandanta-pada exclusions;
 * the Rikta tithis, Amavasya, the weekday-tithi doshas and the Tuesday veto;
@@ -29,11 +31,12 @@ a vetoed instant is vetoed too, under the same rule, across sunrise, civil
 midnight, a clock change and the edge of the allowed hours alike.
 
 Every rule is a row of data, and every point where the sources disagree is a
-named selector on :class:`VivahaOptions` whose default is the documented
-default and whose alternative is the documented variant
-(``DISAGREEMENT_SELECTORS``). Rules this module does not apply are served on
-every result (``RULES_NOT_APPLIED``), so a report never implies a check that
-was not made.
+named selector on :class:`VivahaOptions` whose default is the profile's
+documented default and whose alternatives are the documented variants
+(``DISAGREEMENT_SELECTORS``). The points a profile's own sources leave open are
+served on every result with the reading in force (``DISPUTED_RULES``), and so are
+the rules this module does not apply (``RULES_NOT_APPLIED``), so a report never
+implies a check that was not made or an agreement that does not exist.
 
 Determinism: every limb is a pure function of the Julian Day and the venue,
 read through the engine's own boundaries (``utils.graha_sidereal_longitude``,
@@ -48,31 +51,65 @@ never resolves to a pass.
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
-from typing import Literal
+from typing import Literal, get_args, get_type_hints
 
 import swisseph as swe
 
 from . import eclipses, event_clock, muhurat, panchaka, utils
 from . import lagna_shuddhi as ls
+from .chart import _COMBUSTION_ORB
 
-Profile = Literal["sinhala", "tamil", "north"]
+Profile = Literal["sinhala", "tamil", "tamil_jaffna", "north"]
 Role = Literal["bride", "groom"]
 
 # ---------------------------------------------------------------------------
 # Rule tables (data, not branches)
 # ---------------------------------------------------------------------------
 
-# Solar month: the Sun's SIDEREAL sign at the instant. North (Drik) forbids
-# Cancer through Libra, Sagittarius and Pisces (Kharmas); Tamil practice
-# forbids only Aadi (Cancer), Purattasi (Virgo) and Margazhi (Sagittarius).
-# The Sinhala set follows the Tamil one pending domain review.
+# Sources, cited below by these short names. All are public.
+#   MC   Muhurta Chintamani, marriage chapter (Vivaha-prakarana), verse numbers of
+#        the two printed editions at https://archive.org/details/muhurta-chintamani-hindi
+#        and https://archive.org/details/UCCy_muhurta-chintamani-of-rama-daivajnya-with-commentary-by-pyarelal-mishra-chhannul
+#   BS   Brihat Samhita ch. 103, https://www.wisdomlib.org/hinduism/book/brihat-samhita/d/doc229367.html
+#   RAM  B. V. Raman, Muhurtha, https://archive.org/details/in.ernet.dli.2015.128092
+#   DRIK Drik Panchang's rules page,
+#        https://www.drikpanchang.com/shubh-dates/info/choosing-auspicious-marriage-date.html,
+#        and its rising-sign page,
+#        https://www.drikpanchang.com/shubh-dates/sanskara/marriage/vivaha-muhurat-dates.html
+#   FS1, FS2  Future Samachar, https://www.futuresamachar.com/hi/marriage-muhurata-1527
+#        and https://www.futuresamachar.com/hi/auspicious-muhurt-for-marriage-1197
+#   JAF  Raghunatha Iyer Vakya almanac 2023-24 (Kokuvil, Jaffna), printed pages 25, 78
+#        and 79, https://www.noolaham.org/wiki/index.php/சோபகிருது_வருஷ_வாக்கிய_பஞ்சாங்கம்_2023-2024
+#   NITH https://nithramatrimony.net/horoscope/thirumana-suba-muhurtham-kurikka-therinthu-kolla-vendiyavai
+#   MRON https://mronlineastro.com/weddingdatefixing2
+#   DINA https://m.dinakaran.com/article/news-detail/545524
+#   DIV  Divaina articles https://www.divaina.lk/nakatha/103299,
+#        https://www.divaina.lk/extras/11107 and https://www.divaina.lk/nakatha/122101,
+#        and the wedding days of its weekly column (tests/goldens/vivaha_published_days.json)
+
+# Solar month: the Sun's SIDEREAL sign at the instant (D3).
+#   north             MC 13 and DRIK's rules page: closed in Cancer to Libra,
+#                     Sagittarius and Pisces (Kharmas).
+#   north_open_libra  the same with Libra open once Chaturmas ends, as DRIK's own
+#                     yearly list has it, against its rules page.
+#   tamil             Aadi (Cancer), Purattasi (Virgo), Margazhi (Sagittarius): NITH;
+#                     JAF lists no wedding in any of the three.
+#   kona              the Sinhala "kona" months, Gemini, Virgo, Sagittarius and
+#                     Pisces: DIV. No Sinhala source closes Cancer, and DIV's column
+#                     offers weddings in it.
+#   kona_open_gemini  the same with Gemini open: DIV's column offers two days in it.
 _FORBIDDEN_SUN_SIGNS: dict[str, frozenset[str]] = {
     "north": frozenset({"Cancer", "Leo", "Virgo", "Libra", "Sagittarius", "Pisces"}),
+    "north_open_libra": frozenset({"Cancer", "Leo", "Virgo", "Sagittarius", "Pisces"}),
     "tamil": frozenset({"Cancer", "Virgo", "Sagittarius"}),
-    "sinhala": frozenset({"Cancer", "Virgo", "Sagittarius"}),
+    "kona": frozenset({"Gemini", "Virgo", "Sagittarius", "Pisces"}),
+    "kona_open_gemini": frozenset({"Virgo", "Sagittarius", "Pisces"}),
 }
+# Months whose wedding days JAF itself marks middling: Aani, Aavani, Panguni.
+_MIDDLING_SUN_SIGNS = {"tamil_jaffna": frozenset({"Gemini", "Leo", "Pisces"})}
 
 # The eleven wedding nakshatras. Sthira (fixed) stars are preferred for a
 # permanent act.
@@ -82,6 +119,11 @@ WEDDING_STARS = _STHIRA_STARS | frozenset({
 })
 # Stars one source calls "moderate" for a wedding (D7).
 _MODERATE_STARS = frozenset({"Ashwini", "Chitra", "Shravana", "Dhanishta"})
+# The seven beyond the eleven that Tamil Nadu's muhurtham-day calendars use (D7),
+# for example https://calendar.tamildot.com/subha-muhurtham-dates. JAF's wedding
+# list keeps to the eleven, but for one day within hours of one of them.
+_CALENDAR_STARS = _MODERATE_STARS | {"Punarvasu", "Pushya", "Shatabhisha"}
+_EXTRA_STARS = {"veto": frozenset(), "allow": _MODERATE_STARS, "allow_seven": _CALENDAR_STARS}
 # The gandanta padas among the wedding stars.
 _GANDANTA_PADAS = frozenset({("Magha", 1), ("Mula", 1), ("Revati", 4)})
 
@@ -102,6 +144,7 @@ _BHADRA_ON_EARTH = frozenset({"Cancer", "Leo", "Aquarius", "Pisces"})
 _VARA_NAMES = {1: "Sunday", 2: "Monday", 3: "Tuesday", 4: "Wednesday",
                5: "Thursday", 6: "Friday", 7: "Saturday"}
 _VARA_DELTA = {1: 0, 2: 5, 4: 5, 5: 5, 6: 5, 7: -5}
+_SATURDAY_IS_PLAIN = frozenset({"tamil_jaffna"})     # JAF: three of its 16 days are Saturdays
 _TUESDAY, _SATURDAY = 3, 7
 
 # Day-frame windows that veto, by the label the day frame serves them under.
@@ -121,6 +164,44 @@ _SATURDAY_DURMUHURTAM = {"both": (True, True), "first_two": (True, False), "thir
 # Combustion orbs: the ones the engine uses for charts (bphs_core.chart).
 _COMBUST_ORB = {"Venus": 10.0, "Jupiter": 11.0}
 _COMBUST_ORB_RETRO = {"Venus": 8.0}
+# The fixed distance nearest to DRIK's dates for Venus at New Delhi, where it is lost
+# within 6.1 to 6.4 degrees of the Sun around a superior conjunction (D24 ``narrow_orb``).
+_NARROW_VENUS_ORB = 6.5
+
+# The other measure of combustion (D24 ``rising_setting``): the star's own setting
+# (Asta) and rising at the venue. It is seen at a rise before the Sun, or at a set
+# after it, when the Sun's centre is then at least this many degrees below the
+# horizon: (as a morning star, as an evening star drawing away from the Sun, as an
+# evening star closing on it). Venus is largest and brightest as it closes, and is
+# seen lower. The values reproduce all twenty-nine events DRIK publishes that were
+# found, in seven cities from 34 S to 53 N (tests/test_vivaha_asta.py).
+#   https://www.drikpanchang.com/planet/asta/shukra-asta-date-time.html
+#   https://www.drikpanchang.com/planet/asta/guru-asta-date-time.html
+_VISIBLE_DEPRESSION = {"Venus": (6.3, 6.3, 5.5), "Jupiter": (9.5, 7.7, 7.7)}
+# Days either side of an Asta that DRIK's list closes too, as the star's old age and
+# childhood (Vriddhatva, Balatva): 9 to 11 October 2026 before the setting of the
+# 12th, and 2 to 4 February 2026 after the rising of the 1st.
+_ASTA_BUFFER_DAYS = 3
+
+# The fault exceptions (D31) a planet earns by its own weakness (MC 88), and the six
+# signs in which a lagna 8th from the natal sign is no fault, because the lords of
+# the two signs are one or are friends (MC 46-47; FS2 names the same six).
+_ASHTAMA_EXEMPT_SIGNS = frozenset({
+    "Taurus", "Cancer", "Virgo", "Scorpio", "Capricorn", "Pisces"})
+# Malefics in the 8th (D28): the ones that veto, and the ones that only lower the
+# score. BS 103.8 and MC 87 both call the Sun and Saturn good there; on Rahu (and
+# Ketu, whom BS does not name) the two texts disagree.
+_MALEFICS_IN_8: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "all": (frozenset({"Sun", "Mars", "Saturn", "Rahu", "Ketu"}), frozenset()),
+    "mars_nodes_scored": (frozenset({"Mars"}), frozenset({"Rahu", "Ketu"})),
+    "mars_rahu": (frozenset({"Mars", "Rahu"}), frozenset()),              # BS 103.8
+    "mars_only": (frozenset({"Mars"}), frozenset()),                      # MC 87
+}
+# The navamsas MC 84 admits for a wedding (Pisces is its optional fifth) (D33).
+_MC_NAVAMSAS = frozenset({"Gemini", "Virgo", "Libra", "Sagittarius", "Pisces"})
+# Angles and trines: where Jupiter, Venus or Mercury cancels a kartari (MC 90, FS2).
+_KENDRA_TRIKONA = frozenset({1, 4, 5, 7, 9, 10})
+_CANCELLING_BENEFICS = ("Jupiter", "Venus", "Mercury")
 
 # Lagna classes for a wedding.
 _LAGNA_BEST = frozenset({"Gemini", "Virgo", "Libra"})
@@ -137,10 +218,12 @@ _TARA_VETO = frozenset({"Vipat", "Pratyak", "Naidhana"})
 _TARA_PLUS5 = frozenset({"Sampat", "Sadhana"})
 
 # Allowed clock hours per profile, minutes of the civil day, [start, end).
-_ALLOWED_HOURS = {"sinhala": (270, 1140), "tamil": (270, 1140), "north": (0, 1440)}
+_ALLOWED_HOURS = {"sinhala": (270, 1140), "tamil": (270, 1140),
+                  "tamil_jaffna": (270, 1140), "north": (0, 1440)}
 # The morning preference (+5) of the southern profiles; the north prefers an
 # evening or night lagna (after the venue's sunset).
-_PREFERRED_HOURS = {"tamil": (270, 720), "sinhala": (360, 720)}
+_PREFERRED_HOURS = {"tamil": (270, 720), "tamil_jaffna": (270, 720), "sinhala": (360, 720)}
+_TAMIL_PROFILES = frozenset({"tamil", "tamil_jaffna"})
 
 # Amanta lunar months, as ``muhurat.lunar_month_at`` numbers them from 1.
 MASA_NAMES = ("Chaitra", "Vaishakha", "Jyeshtha", "Ashadha", "Shravana", "Bhadrapada",
@@ -171,6 +254,12 @@ RULES_NOT_APPLIED = (
      "reason": "the Sinhala dosha tables await domain review"},
     {"rule": "guru_bala_surya_bala", "reason": "tri-bala by role is not modelled"},
     {"rule": "lattadi_kranti_samya_ekargala_upagraha", "reason": "not modelled"},
+    {"rule": "nakshatra_vedha",
+     "reason": "the vedha of the wedding star by another planet is not modelled"},
+    {"rule": "benefic_cancels_every_fault",
+     "reason": "the broad cancellation of any fault by a benefic in an angle or trine is "
+               "not used; it is read only for kartari and, as a variant, for the "
+               "weekday-tithi doshas"},
 )
 
 # Disagreement id -> the VivahaOptions field that selects it. D14 (the Sinhala
@@ -183,7 +272,122 @@ DISAGREEMENT_SELECTORS = {
     "D11": "guard_minutes", "D12": "panchaka", "D13": "allowed_hours",
     "D15": "house_rule", "D16": "janma_tara", "D17": "chandra_259",
     "D18": "dhanu_lagna", "D19": "lagna_list", "D20": "chaturmas_end",
-    "D21": "durmuhurtam_saturday",
+    "D21": "durmuhurtam_saturday", "D22": "weekday_tithi", "D23": "day_windows",
+    "D24": "combustion", "D25": "adhika_masa", "D26": "partner_bala",
+    "D27": "tara_repeats", "D28": "malefics_in_8", "D29": "kartari",
+    "D30": "lagna_faults", "D31": "fault_exceptions", "D32": "lagna_sign",
+    "D33": "navamsa_rule", "D34": "malefic_in_lagna",
+}
+
+# What "profile" means for each selector that has it. A selector the tradition's own
+# sources settle carries their reading; one they leave open keeps the reading this
+# engine had (and is named in DISPUTED_RULES).
+_COMMON_DEFAULTS: dict[str, object] = {
+    "rikta": "veto", "solar_months": "tamil", "purnima": "allow", "tuesday": "veto",
+    "ashtami_navami": "penalty", "combustion_buffer_days": 0,
+    "panchaka": "veto_mrityu_roga", "house_rule": "relaxed", "janma_tara": "penalty",
+    "weekday_tithi": "veto", "day_windows": "veto", "combustion": "orb",
+    "adhika_masa": "veto", "partner_bala": "both", "tara_repeats": "all",
+    "malefics_in_8": "all", "kartari": "any", "lagna_faults": "standard",
+    "fault_exceptions": "off", "lagna_sign": "veto", "navamsa_rule": "class",
+    "malefic_in_lagna": "veto",
+}
+_TAMIL_DEFAULTS: dict[str, object] = {
+    **_COMMON_DEFAULTS,
+    "ashtami_navami": "veto",
+    # The 8th wholly empty: NITH; in JAF it is empty in 18 of 19 windows.
+    "house_rule": "eighth_empty",
+    # Of the 4th, 8th and 12th Moon only the 8th is a ban: MRON, DINA, JAF.
+    "partner_bala": "moon_8th_only",
+}
+_PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
+    "sinhala": {
+        **_COMMON_DEFAULTS, "solar_months": "kona", "purnima": "veto", "panchaka": "penalty",
+    },
+    "tamil": _TAMIL_DEFAULTS,
+    "tamil_jaffna": {
+        **_TAMIL_DEFAULTS,
+        "day_windows": "score_gulika",   # JAF: two windows overlap Gulika by about an hour
+        "combustion": "penalty",         # JAF: inferior, usable after a rite
+        "kartari": "penalty",            # JAF: propitiated, and does not close a window
+        "tara_repeats": "first_only",    # JAF p. 25: the 3rd, 5th and 7th; repeats middling
+        "janma_tara": "veto_groom",      # JAF p. 25: out, but for the groom's 10th
+    },
+    "north": {
+        **_COMMON_DEFAULTS, "solar_months": "north",
+        # DRIK: weekday and tithi are preferences, not part of its test.
+        "rikta": "penalty", "tuesday": "penalty", "weekday_tithi": "penalty",
+        # DRIK does not test Rahu kalam and the like for a wedding: a southern rule.
+        "day_windows": "penalty",
+        # DRIK closes the days between the star's own setting and rising, and its list
+        # three more either side.
+        "combustion": "rising_setting", "combustion_buffer_days": _ASTA_BUFFER_DAYS,
+        "partner_bala": "either",        # DRIK: one of star and Moon for each partner
+        "panchaka": "veto_solar_mrityu",                               # MC 73-74, FS1
+        "house_rule": "strict",          # RAM; MC 67, 86: the 7th empty, no benefic in the 8th
+        "malefics_in_8": "mars_nodes_scored",                          # MC 87, BS 103.8
+        "kartari": "directional",                                      # MC 44, 88, 90; FS2
+        "lagna_faults": "extended",                                    # MC 86
+        "fault_exceptions": "on",                                      # MC 46-47, 88
+        "lagna_sign": "penalty",         # DRIK: a preference, not applied to its list; RAM
+    },
+}
+
+# The points each tradition's own sources leave open: (rule, disagreement id, why).
+# Served on every result with the reading in force.
+_D_GEMINI = ("solar_month", "D3", "Sinhala astrologers agree on the four kona months but not on "
+             "whether the whole month is closed, least of all for Gemini")
+_D_ADHIKA = ("adhika_masa", "D25", "published wedding days fall in the extra month, and other "
+             "sources avoid it")
+_D_RIKTA = ("rikta_tithi", "D2", "published wedding days use Rikta tithis that rule sources reject")
+DISPUTED_RULES: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "sinhala": (
+        _D_GEMINI, _D_ADHIKA,
+        ("combust", "D24", "no Sinhala source states the ban, and published wedding days ignore it"),
+        _D_RIKTA,
+        ("tuesday", "D5", "sources avoid Tuesday, and one published wedding day is a Tuesday"),
+        ("purnima", "D4", "no source found for or against the full moon"),
+        ("chandra_bala", "D26", "no Sinhala source says whether the 4th and 12th Moon bar a day "
+         "whose star is good"),
+        ("malefic_in_8", "D28", "no Sinhala source found on the Sun, Saturn or the nodes in the 8th"),
+        ("benefic_in_7", "D15", "no Sinhala source found on benefics in the 7th and the 8th"),
+        ("malefic_in_lagna", "D34", "published times have a malefic rising, so the lagna may not "
+         "be tested at all"),
+    ),
+    "tamil": (
+        ("nakshatra", "D7", "muhurtham-day calendars use seven stars the wedding rules reject; "
+         "they may not be meant for weddings only"),
+        _D_RIKTA, _D_ADHIKA,
+        ("combust", "D24", "one Tamil source disagrees with the ban, and calendars ignore it"),
+        ("purnima", "D4", "one source avoids the full moon"),
+        ("benefic_in_7", "D15", "one source wants the 7th wholly empty, another bars only malefics"),
+        ("papa_kartari", "D29", "sources differ on whether a benefic cancels it"),
+    ),
+    "tamil_jaffna": (
+        _D_RIKTA, _D_ADHIKA,
+        ("benefic_in_7", "D15", "the almanac offers two days with Jupiter in the 7th, after a rite"),
+        ("malefic_in_lagna", "D34", "the almanac offers windows with the Sun or a node rising"),
+        ("tara_bala", "D16", "the almanac's exceptions for the bride's own star are not modelled; "
+         "it lowers her score"),
+    ),
+    "north": (
+        ("solar_month", "D3", "the publisher's rules page and the texts close Libra, and its own "
+         "yearly list opens it after Chaturmas"),
+        ("combust", "D24", "the publisher closes the days the star is not seen at the venue, "
+         "which last months at the latitude of London in some years; other lists there do not"),
+        ("tuesday", "D5", "the classical texts reject Tuesday; the published list does not test it"),
+        ("rikta_tithi", "D2", "the classical texts reject Rikta tithis; the published list does "
+         "not test them"),
+        ("dagdha_tithi", "D22", "the texts reject the weekday-tithi doshas, or let a benefic "
+         "cancel them; the published list does not test them"),
+        ("chandra_bala", "D26", "the publisher asks for one of star and Moon for each partner, "
+         "the texts for a good Moon for both"),
+        ("malefic_in_8", "D28", "two classical texts disagree on Rahu and Ketu in the 8th"),
+        ("panchaka", "D12", "the classical text bars Mrityu by the Sun's degree; the published "
+         "list does not test it"),
+        ("navamsa", "D33", "a classical verse admits only five navamsas; other sources state a "
+         "preference"),
+    ),
 }
 
 
@@ -226,24 +430,29 @@ class Partner:
 
 @dataclass(frozen=True)
 class VivahaOptions:
-    """The tradition profile and every disagreement selector. Each default is
-    the documented default; each alternative is the documented variant."""
+    """The tradition profile and every disagreement selector. ``"profile"`` (and None
+    for the buffer) is the profile's own documented default, ``_PROFILE_DEFAULTS``;
+    each other value is a named reading, whatever the profile."""
     profile: Profile = "sinhala"
     limb_reference: Literal["instant", "sunrise"] = "instant"                   # D1
-    rikta: Literal["veto", "penalty"] = "veto"                                  # D2
-    solar_months: Literal["profile", "north", "tamil"] = "profile"              # D3
+    rikta: Literal["profile", "veto", "penalty"] = "profile"                    # D2
+    solar_months: Literal[
+        "profile", "north", "tamil", "north_open_libra", "kona", "kona_open_gemini",
+    ] = "profile"                                                               # D3
     purnima: Literal["profile", "veto", "allow"] = "profile"                    # D4
-    tuesday: Literal["veto", "penalty"] = "veto"                                # D5
+    tuesday: Literal["profile", "veto", "penalty"] = "profile"                  # D5
     ashtami_navami: Literal["profile", "veto", "penalty"] = "profile"           # D6
-    moderate_nakshatras: Literal["veto", "allow"] = "veto"                      # D7
-    combustion_buffer_days: int = 0                                             # D8
+    moderate_nakshatras: Literal["veto", "allow", "allow_seven"] = "veto"       # D7
+    combustion_buffer_days: int | None = None                                   # D8
     eclipse_vedha: Literal["penalty", "veto", "off"] = "penalty"                # D9
     vishti: Literal["all", "residence"] = "all"                                 # D10
     guard_minutes: int = 2                                                      # D11
-    panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off"] = "profile"  # D12
+    panchaka: Literal[
+        "profile", "veto_mrityu_roga", "penalty", "off", "veto_solar_mrityu",
+    ] = "profile"                                                               # D12
     allowed_hours: tuple[int, int] | None = None                                # D13
-    house_rule: Literal["relaxed", "strict"] = "relaxed"                        # D15
-    janma_tara: Literal["penalty", "veto"] = "penalty"                          # D16
+    house_rule: Literal["profile", "relaxed", "strict", "eighth_empty"] = "profile"  # D15
+    janma_tara: Literal["profile", "penalty", "veto", "veto_groom"] = "profile"  # D16
     chandra_259: Literal["paksha", "neutral"] = "paksha"                        # D17
     dhanu_lagna: Literal["whole", "first_half"] = "whole"                       # D18
     lagna_list: Literal["standard", "alternate"] = "standard"                   # D19
@@ -251,18 +460,32 @@ class VivahaOptions:
         "dwadashi_sunrise", "ekadashi_sunrise", "ekadashi_instant",
     ] = "dwadashi_sunrise"                                                      # D20
     durmuhurtam_saturday: Literal["both", "first_two", "third"] = "both"        # D21
+    weekday_tithi: Literal[
+        "profile", "veto", "veto_unless_benefic", "penalty"] = "profile"        # D22
+    day_windows: Literal["profile", "veto", "score_gulika", "penalty"] = "profile"  # D23
+    combustion: Literal[
+        "profile", "orb", "rising_setting", "penalty", "narrow_orb"] = "profile"  # D24
+    adhika_masa: Literal["profile", "veto", "penalty"] = "profile"              # D25
+    partner_bala: Literal["profile", "both", "either", "moon_8th_only"] = "profile"  # D26
+    tara_repeats: Literal["profile", "all", "first_only"] = "profile"           # D27
+    malefics_in_8: Literal[
+        "profile", "all", "mars_nodes_scored", "mars_rahu", "mars_only"] = "profile"  # D28
+    kartari: Literal[
+        "profile", "any", "any_unless_benefic", "directional", "penalty"] = "profile"  # D29
+    lagna_faults: Literal["profile", "standard", "extended"] = "profile"        # D30
+    fault_exceptions: Literal["profile", "off", "on"] = "profile"               # D31
+    lagna_sign: Literal["profile", "veto", "penalty"] = "profile"               # D32
+    navamsa_rule: Literal["profile", "class", "verse_84"] = "profile"           # D33
+    malefic_in_lagna: Literal["profile", "veto", "penalty"] = "profile"         # D34
 
     def __post_init__(self) -> None:
-        if self.profile not in _ALLOWED_HOURS:
-            raise ValueError(f"unknown profile {self.profile!r}")
-        if not 0 <= self.combustion_buffer_days <= 15:
+        for name, values in _choices().items():
+            if getattr(self, name) not in values:
+                raise ValueError(f"unknown {name} {getattr(self, name)!r}")
+        if self.combustion_buffer_days is not None and not 0 <= self.combustion_buffer_days <= 15:
             raise ValueError("combustion_buffer_days must be 0..15")
         if not 0 <= self.guard_minutes <= 10:
             raise ValueError("guard_minutes must be 0..10")
-        if self.chaturmas_end not in _CHATURMAS_END_AT_SUNRISE:
-            raise ValueError(f"unknown chaturmas_end {self.chaturmas_end!r}")
-        if self.durmuhurtam_saturday not in _SATURDAY_DURMUHURTAM:
-            raise ValueError(f"unknown durmuhurtam_saturday {self.durmuhurtam_saturday!r}")
         if self.allowed_hours is not None:
             s, e = self.allowed_hours
             if not 0 <= s < e <= 1440:
@@ -271,12 +494,37 @@ class VivahaOptions:
     def hours(self) -> tuple[int, int]:
         return self.allowed_hours or _ALLOWED_HOURS[self.profile]
 
+    def in_force(self) -> VivahaOptions:
+        """These options with every "profile" replaced by the reading it stands for."""
+        return replace(self, **{
+            name: default for name, default in _PROFILE_DEFAULTS[self.profile].items()
+            if getattr(self, name) in ("profile", None)})
+
     def selectors(self) -> dict[str, object]:
-        """Every disagreement id -> the choice in force, served for the record."""
-        out: dict[str, object] = {}
-        for did, attr in DISAGREEMENT_SELECTORS.items():
-            out[did] = list(self.hours()) if attr == "allowed_hours" else getattr(self, attr)
-        return out
+        """Every disagreement id -> the reading in force, served for the record."""
+        now = self.in_force()
+        return {did: list(now.hours()) if attr == "allowed_hours" else getattr(now, attr)
+                for did, attr in DISAGREEMENT_SELECTORS.items()}
+
+    def disputed(self) -> list[dict]:
+        """The points the profile's own sources leave open, with the reading in force
+        and the other readings a request can select."""
+        now = self.in_force()
+        return [
+            {"rule": rule, "disagreement": did, "selector": DISAGREEMENT_SELECTORS[did],
+             "in_force": getattr(now, DISAGREEMENT_SELECTORS[did]),
+             "alternatives": [v for v in _choices()[DISAGREEMENT_SELECTORS[did]]
+                              if v not in ("profile", getattr(now, DISAGREEMENT_SELECTORS[did]))],
+             "reason": why}
+            for rule, did, why in DISPUTED_RULES[self.profile]]
+
+
+@functools.cache
+def _choices() -> dict[str, tuple[str, ...]]:
+    """Every selector with a closed set of values -> those values, in order."""
+    hints = get_type_hints(VivahaOptions)
+    return {name: get_args(t) for name, t in hints.items()
+            if get_args(t) and all(isinstance(v, str) for v in get_args(t))}
 
 
 @dataclass(frozen=True)
@@ -410,11 +658,12 @@ def _tithi_at(jd: float) -> int:
 
 
 @utils.serialized_ephemeris
-def combustion(jd: float, graha: str) -> tuple[bool, float]:
+def combustion(jd: float, graha: str, narrow: bool = False) -> tuple[bool, float]:
     """(combust, separation from the Sun in degrees) for Venus or Jupiter.
 
     Venus's orb narrows to 8 degrees while it is retrograde, judged by the sign
-    of a one-hour central difference of its longitude."""
+    of a one-hour central difference of its longitude. *narrow* takes
+    ``_NARROW_VENUS_ORB`` for Venus instead, whichever way it moves."""
     sun = utils.graha_sidereal_longitude(jd, "Sun")
     lon = utils.graha_sidereal_longitude(jd, graha)
     orb = _COMBUST_ORB[graha]
@@ -423,6 +672,8 @@ def combustion(jd: float, graha: str) -> tuple[bool, float]:
         behind = utils.graha_sidereal_longitude(jd - 1 / 48, graha)
         if ((ahead - behind + 540.0) % 360.0) - 180.0 < 0:
             orb = _COMBUST_ORB_RETRO[graha]
+    if narrow and graha == "Venus":
+        orb = _NARROW_VENUS_ORB
     sep = abs(lon - sun) % 360.0
     sep = min(sep, 360.0 - sep)
     return sep <= orb, sep
@@ -496,7 +747,7 @@ class _Context:
                  exhaustive: bool = False) -> None:
         if len(partners) != 2:
             raise ValueError("a wedding muhurta takes exactly two partners")
-        self.venue, self.opts = venue, opts
+        self.venue, self.opts = venue, opts.in_force()
         self.partners = _named(partners)
         self.clock = event_clock.make_clock(venue.tz_offset, venue.tz_name)
         # The guard of the run's first and last minutes reads past both midnights
@@ -508,6 +759,8 @@ class _Context:
         self._masa: dict[tuple[date, int], tuple[int, bool]] = {}
         self._sunrise_tithi: dict[float, int] = {}
         self._base: dict[tuple[date, int], Verdict] = {}
+        self._seen: dict[tuple[str, int, bool], bool] = {}
+        self._asta: dict[tuple[str, date], int | None] = {}
 
     @functools.cached_property
     def eclipse_dates(self) -> dict[date, str]:
@@ -537,6 +790,49 @@ class _Context:
         if sunrise not in self._sunrise_tithi:
             self._sunrise_tithi[sunrise] = _tithi_at(sunrise)
         return self._sunrise_tithi[sunrise]
+
+    def _star_seen(self, graha: str, noon: int, morning: bool) -> bool:
+        """Whether *graha* can be seen rising before the sunrise that precedes a local
+        mean noon, or setting after the sunset that follows it. *noon* numbers it: the
+        Julian Day of that noon at Greenwich."""
+        key = (graha, noon, morning)
+        if key not in self._seen:
+            jd = noon - self.venue.lon / 360.0
+            from_sun = combustion(jd, graha)[1]
+            if from_sun > 90.0:                         # nowhere near the Sun
+                self._seen[key] = True
+            else:
+                depression = utils.sun_depression_at_horizon(
+                    jd - 1.0 if morning else jd, graha, self.venue.lat, self.venue.lon, morning)
+                if depression is None:
+                    raise ValueError(f"{graha} neither rises nor sets at the venue")
+                as_morning, drawing_away, closing = _VISIBLE_DEPRESSION[graha]
+                needed = as_morning if morning else (
+                    closing if combustion(jd + 1.0, graha)[1] < from_sun else drawing_away)
+                self._seen[key] = depression >= needed
+        return self._seen[key]
+
+    def days_from_asta(self, graha: str, vedic_day: date, sunrise: float) -> int | None:
+        """How many days a vaara is from one on which *graha* is set (Asta): 0 on
+        such a day, None beyond the buffer (D8). A day is clear of it when the star is
+        seen before this sunrise and the next, or after the sunsets before, on and
+        after the day: the day whose evening shows the star for the last time is the
+        first of its Asta, as DRIK's list labels it."""
+        key = (graha, vedic_day)
+        if key not in self._asta:
+            noon = math.floor(sunrise + self.venue.lon / 360.0) + 1
+
+            def asta(n: int) -> bool:
+                return not (
+                    self._star_seen(graha, n, True) and self._star_seen(graha, n + 1, True)
+                    or all(self._star_seen(graha, n + k, False) for k in (-1, 0, 1)))
+
+            with muhurat._require("combustion", vedic_day, "vivaha_asta_failed",
+                                  f"the rising and setting of {graha} could not be computed"):
+                reach = self.opts.combustion_buffer_days or 0
+                self._asta[key] = next(
+                    (k for k in range(reach + 1) if asta(noon - k) or asta(noon + k)), None)
+        return self._asta[key]
 
     # An instant is addressed as (its civil date on the venue clock, minutes
     # past that date's midnight ON THAT DATE'S OFFSET, the one in force at its
@@ -676,7 +972,7 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
             v.veto("tuesday", "Tuesday (Mangala vaara)", disagreement="D5")
         else:
             v.adjust("tuesday", -10, "Tuesday (Mangala vaara)", disagreement="D5")
-    else:
+    elif vara != _SATURDAY or o.profile not in _SATURDAY_IS_PLAIN:
         v.adjust("vara", _VARA_DELTA[vara], _VARA_NAMES[vara])
     if stop():
         return v
@@ -689,9 +985,14 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
         if rule == "durmuhurtam" and vara == _SATURDAY:
             windows = _saturday_durmuhurtam(view, windows, o.durmuhurtam_saturday)
         hit = next((w for w in windows if _in_window(vmins, w)), None)
-        if hit is not None:
-            v.veto(rule, f"{hit['label']} {hit['start']}-{hit['end']}",
-                   disagreement="D21" if hit["label"] == _FIRST_TWO_LABEL else None)
+        if hit is None:
+            continue
+        detail = f"{hit['label']} {hit['start']}-{hit['end']}"
+        if o.day_windows == "penalty" or (                             # D23
+                o.day_windows == "score_gulika" and rule == "gulika_kalam"):
+            v.adjust(rule, -10, detail, disagreement="D23")
+        else:
+            v.veto(rule, detail, disagreement="D21" if hit["label"] == _FIRST_TWO_LABEL else None)
     if stop():
         return v
 
@@ -718,10 +1019,13 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     moon_sign = utils.SIGNS[int(moon // 30) % 12]
     v.limbs.update({"sun_sign": sun_sign, "moon_sign": moon_sign})
 
-    table = o.profile if o.solar_months == "profile" else o.solar_months   # D3
-    if sun_sign in _FORBIDDEN_SUN_SIGNS[table]:
-        v.veto("solar_month", f"Sun in {sun_sign} ({table} table)", disagreement="D3")
-    if sankranti_within_12h(jd):
+    if sun_sign in _FORBIDDEN_SUN_SIGNS[o.solar_months]:               # D3
+        v.veto("solar_month", f"Sun in {sun_sign} ({o.solar_months} table)", disagreement="D3")
+    elif sun_sign in _MIDDLING_SUN_SIGNS.get(o.profile, ()):
+        v.adjust("middling_month", -5, f"Sun in {sun_sign}")
+    # The Sun moves at most 1.02 degrees a day, so an ingress within 12 hours needs it
+    # within 0.51 of a sign's edge; further in, there is nothing to look for.
+    if not 0.6 < sun % 30.0 < 29.4 and sankranti_within_12h(jd):
         v.veto("sankranti", "within 12 hours of the Sun's sign ingress")
     if stop():
         return v
@@ -750,27 +1054,28 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
             v.veto("rikta_tithi", limbs.tithi, disagreement="D2")
         else:
             v.adjust("rikta_tithi", -10, limbs.tithi, disagreement="D2")
-    purnima_vetoed = (o.purnima == "veto"
-                      or (o.purnima == "profile" and o.profile == "sinhala"))
-    if t == 15 and purnima_vetoed:
+    if t == 15 and o.purnima == "veto":
         v.veto("purnima", "Purnima (Poya)", disagreement="D4")
-    ashtami_navami = o.ashtami_navami if o.ashtami_navami != "profile" else (
-        "veto" if o.profile == "tamil" else "penalty")
     if tp == 8:
-        if ashtami_navami == "veto":
+        if o.ashtami_navami == "veto":
             v.veto("ashtami", limbs.tithi, disagreement="D6")
         else:
             v.adjust("ashtami", -10, limbs.tithi, disagreement="D6")
-    if tp == 9 and ashtami_navami == "veto" and o.rikta != "veto":
+    if tp == 9 and o.ashtami_navami == "veto" and o.rikta != "veto":
         v.veto("navami", limbs.tithi, disagreement="D6")
-    if _DAGDHA[vara] == tp:
-        v.veto("dagdha_tithi", f"{limbs.tithi} on a {_VARA_NAMES[vara]}")
-    if _HUTASHANA[vara] == tp:
-        v.veto("hutashana", f"{limbs.tithi} on a {_VARA_NAMES[vara]}")
+    doshas = [rule for rule, table in (("dagdha_tithi", _DAGDHA), ("hutashana", _HUTASHANA))
+              if table[vara] == tp]
+    for rule in doshas:                                                # D22
+        detail = f"{limbs.tithi} on a {_VARA_NAMES[vara]}"
+        if o.weekday_tithi == "veto":
+            v.veto(rule, detail, disagreement="D22")
+        elif o.weekday_tithi == "penalty":
+            v.adjust(rule, -10, detail, disagreement="D22")
+        # veto_unless_benefic is read with the houses, in _lagna_rules.
     if tp == 1:
         v.adjust("pratipada", -5, limbs.tithi)
     if shukla:
-        v.adjust("shukla_paksha", 8 if o.profile == "tamil" else 5, "Shukla paksha")
+        v.adjust("shukla_paksha", 8 if o.profile in _TAMIL_PROFILES else 5, "Shukla paksha")
     if stop():
         return v
 
@@ -780,8 +1085,12 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     now = muhurat.tithi_index_from_longitudes(sun, moon)
     masa, adhika = ctx.masa(vedic_day, now, jd, civil)
     v.limbs["lunar_month"] = MASA_NAMES[masa - 1]
-    if adhika:
-        v.veto("adhika_masa", f"Adhika (intercalary) {MASA_NAMES[masa - 1]}")
+    if adhika:                                                         # D25
+        detail = f"Adhika (intercalary) {MASA_NAMES[masa - 1]}"
+        if o.adhika_masa == "veto":
+            v.veto("adhika_masa", detail, disagreement="D25")
+        else:
+            v.adjust("adhika_masa", -10, detail, disagreement="D25")
     if (o.profile == "north"
             and in_chaturmas(masa, now, ctx.sunrise_tithi(sunrise), o.chaturmas_end)):
         v.veto("chaturmas", f"Chaturmas: {MASA_NAMES[masa - 1]} {muhurat.get_tithi_name(now)}",
@@ -794,11 +1103,11 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
         if (star, pada) in _GANDANTA_PADAS:
             v.veto("gandanta_pada", f"{star} pada {pada}")
         v.adjust("nakshatra", 10 if star in _STHIRA_STARS else 5, f"{star} pada {pada}")
-    elif star in _MODERATE_STARS and o.moderate_nakshatras == "allow":
+    elif star in _EXTRA_STARS[o.moderate_nakshatras]:
         v.limbs["moderate_nakshatra"] = star                         # D7 variant: no bonus
     else:
         v.veto("nakshatra", f"{star} is not a wedding nakshatra",
-               disagreement="D7" if star in _MODERATE_STARS else None)
+               disagreement="D7" if star in _CALENDAR_STARS else None)
     if stop():
         return v
 
@@ -822,43 +1131,16 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # Combustion of Venus and Jupiter (D8 buffer).
+    # Combustion of Venus and Jupiter (D24, with the buffer of D8).
     for graha in ("Venus", "Jupiter"):
-        combust, sep = combustion(jd, graha)
-        if combust:
-            v.veto("combust", f"{graha} combust ({sep:.2f} deg from the Sun)")
-        elif any(combustion(jd + k, graha)[0]
-                 for k in range(-o.combustion_buffer_days, o.combustion_buffer_days + 1)
-                 if k):
-            v.veto("combust_buffer", f"{graha} combust within "
-                   f"{o.combustion_buffer_days} days", disagreement="D8")
+        _combustion_rule(ctx, v, jd, graha, vedic_day, sunrise)
     if stop():
         return v
 
-    # The couple: tara bala and chandra bala of each partner (D16, D17).
+    # The couple: tara bala and chandra bala of each partner (D16, D17, D26, D27).
     transit_star = muhurat.nakshatra_index_from_longitude(moon)
     for who, p in ctx.partners:
-        tara = tara_of(transit_star, utils.NAKSHATRAS.index(p.nakshatra) + 1)
-        house = chandra_house(moon_sign, p.moon_sign)
-        v.limbs[f"{who}_tara"] = tara
-        v.limbs[f"{who}_chandra_house"] = house
-        if tara in _TARA_VETO:
-            v.veto("tara_bala", f"{who}: {tara}")
-        elif tara == "Janma":
-            if o.janma_tara == "veto":
-                v.veto("tara_bala", f"{who}: Janma", disagreement="D16")
-            else:
-                v.adjust("janma_tara", -10, f"{who}: Janma", disagreement="D16")
-        else:
-            v.adjust("tara_bala", 5 if tara in _TARA_PLUS5 else 3, f"{who}: {tara}")
-        if house in (4, 8, 12):
-            v.veto("chandra_bala", f"{who}: Moon in the {house}th from the natal Moon")
-        elif house in (2, 5, 9):
-            if o.chandra_259 == "paksha" and shukla:
-                v.adjust("chandra_bala", 3, f"{who}: house {house} in Shukla paksha",
-                         disagreement="D17")
-        else:
-            v.adjust("chandra_bala", 3, f"{who}: house {house}")
+        _partner_rules(o, v, who, p, transit_star, moon_sign, shukla)
     if stop():
         return v
 
@@ -887,14 +1169,154 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
         if lo <= minute < hi:
             v.adjust("time_preference", 5, "morning muhurta")
 
-    _lagna_rules(ctx, v, jd, vara, limbs, stop)
+    _lagna_rules(ctx, v, jd, vara, limbs, stop, doshas)
     return v
 
 
+def _combustion_rule(ctx: _Context, v: Verdict, jd: float, graha: str,
+                     vedic_day: date, sunrise: float) -> None:
+    """Venus or Jupiter too near the Sun (D24): by its distance from the Sun at the
+    instant, or by its own setting and rising at the venue."""
+    o = ctx.opts
+    buffer = o.combustion_buffer_days
+    if o.combustion == "rising_setting":
+        away = ctx.days_from_asta(graha, vedic_day, sunrise)
+        if away == 0:
+            v.veto("combust", f"{graha} is set (Asta): not seen at the venue that day",
+                   disagreement="D24")
+        elif away is not None:
+            v.veto("combust_buffer", f"{graha} is set (Asta) within {buffer} days",
+                   disagreement="D8")
+        return
+    narrow = o.combustion == "narrow_orb"
+    combust, sep = combustion(jd, graha, narrow)
+    if combust:
+        detail = f"{graha} combust ({sep:.2f} deg from the Sun)"
+        if o.combustion == "penalty":
+            v.adjust("combust", -10, detail, disagreement="D24")
+        else:
+            v.veto("combust", detail, disagreement="D24")
+    elif any(combustion(jd + k, graha, narrow)[0] for k in range(-buffer, buffer + 1) if k):
+        detail = f"{graha} combust within {buffer} days"
+        if o.combustion == "penalty":
+            v.adjust("combust_buffer", -5, detail, disagreement="D8")
+        else:
+            v.veto("combust_buffer", detail, disagreement="D8")
+
+
+def _partner_rules(o: VivahaOptions, v: Verdict, who: str, p: Partner,
+                   transit_star: int, moon_sign: str, shukla: bool) -> None:
+    """Tara bala and chandra bala of one partner. What fails is collected first, and
+    ``partner_bala`` (D26) then says what a failure of the star, of the Moon or of
+    both means."""
+    birth_star = utils.NAKSHATRAS.index(p.nakshatra) + 1
+    tara = tara_of(transit_star, birth_star)
+    cycle = (transit_star - birth_star) % 27 // 9            # 0: the first nine stars
+    house = chandra_house(moon_sign, p.moon_sign)
+    v.limbs[f"{who}_tara"] = tara
+    v.limbs[f"{who}_chandra_house"] = house
+
+    star_fault = moon_fault = None                           # (detail, disagreement)
+    if tara in _TARA_VETO:
+        if o.tara_repeats == "all" or cycle == 0:
+            star_fault = (f"{who}: {tara}", None)
+        else:                                                                  # D27
+            v.adjust("tara_bala", -10, f"{who}: {tara}, repeated", disagreement="D27")
+    elif tara == "Janma":
+        if o.janma_tara == "veto" or (
+                o.janma_tara == "veto_groom" and p.role == "groom" and cycle != 1):
+            star_fault = (f"{who}: Janma", "D16")
+        else:
+            v.adjust("janma_tara", -10, f"{who}: Janma", disagreement="D16")
+    else:
+        v.adjust("tara_bala", 5 if tara in _TARA_PLUS5 else 3, f"{who}: {tara}")
+
+    if house in (4, 8, 12):
+        detail = f"{who}: Moon in the {house}th from the natal Moon"
+        if o.partner_bala == "moon_8th_only" and house != 8:
+            v.adjust("chandra_bala", -5, detail, disagreement="D26")
+        else:
+            moon_fault = (detail, None)
+    elif house in (2, 5, 9):
+        if o.chandra_259 == "paksha" and shukla:
+            v.adjust("chandra_bala", 3, f"{who}: house {house} in Shukla paksha",
+                     disagreement="D17")
+    else:
+        v.adjust("chandra_bala", 3, f"{who}: house {house}")
+
+    one_is_enough = o.partner_bala == "either" and not (star_fault and moon_fault)
+    for rule, fault in (("tara_bala", star_fault), ("chandra_bala", moon_fault)):
+        if fault is None:
+            continue
+        if one_is_enough:
+            v.adjust(rule, -5, fault[0], disagreement="D26")
+        else:
+            v.veto(rule, fault[0], disagreement=fault[1])
+
+
+def _weakened(jd: float, graha: str, sign: str) -> str | None:
+    """Why *graha* in *sign* is too weak to do its harm (MC 88): debilitated, in the
+    sign of its enemy, or combust. None when it is not. The verse names all three for
+    a malefic, the first two for Venus and the first for the Moon, who has no enemy.
+    The nodes have no lordship or combustion and are never weakened."""
+    if utils._DEBILITATION.get(graha) == sign:
+        return "debilitated"
+    if utils.get_sign_lord(sign) in utils._ENEMY.get(graha, ()):
+        return "in an enemy's sign"
+    if graha in ("Mars", "Saturn"):
+        sun = utils.graha_sidereal_longitude(jd, "Sun")
+        sep = abs((utils.graha_sidereal_longitude(jd, graha) - sun + 180.0) % 360.0 - 180.0)
+        if sep <= _COMBUSTION_ORB[graha]:
+            return "combust"
+    return None
+
+
+def _retrograde(jd: float, graha: str) -> bool:
+    """Whether *graha* moves backward, by a one-hour central difference."""
+    if graha == "Sun":
+        return False
+    if graha in utils.PERPETUALLY_RETROGRADE_GRAHAS:
+        return utils.graha_is_retrograde(graha, computed=True)
+    ahead = utils.graha_sidereal_longitude(jd + 1 / 48, graha)
+    behind = utils.graha_sidereal_longitude(jd - 1 / 48, graha)
+    return ((ahead - behind + 540.0) % 360.0) - 180.0 < 0
+
+
+def _kartari_rule(o: VivahaOptions, v: Verdict, jd: float, house: dict[str, int],
+                  sign_of, rule: str, before: int, after: int) -> None:
+    """Malefics on both sides of the lagna or of the 7th (D29).
+
+    ``directional`` is MC 44: only the lagna, only with the one in the 12th moving
+    forward and the one in the 2nd backward (they close in on it), and only when
+    neither exception holds: both of them weakened (MC 88), or Jupiter, Venus or
+    Mercury in an angle or trine (MC 90, FS2). Any other pair lowers the score."""
+    behind = [g for g in _MALEFICS if house[g] == before]
+    ahead = [g for g in _MALEFICS if house[g] == after]
+    if not (behind and ahead):
+        return
+    detail = f"malefics in the {ls._ordinal(before)} and the {ls._ordinal(after)}"
+    cancelled = [g for g in _CANCELLING_BENEFICS if house[g] in _KENDRA_TRIKONA]
+    if o.kartari == "any":
+        vetoed = True
+    elif o.kartari == "any_unless_benefic":
+        vetoed = not cancelled
+    elif o.kartari == "directional" and before == 12 and not cancelled:
+        closing = [g for g in behind if not _retrograde(jd, g)]
+        closed = [g for g in ahead if _retrograde(jd, g)]
+        vetoed = any(not (_weakened(jd, a, sign_of(before)) and _weakened(jd, b, sign_of(after)))
+                     for a in closing for b in closed)
+    else:
+        vetoed = False
+    if vetoed:
+        v.veto(rule, detail, lagna=True, disagreement="D29")
+    else:
+        v.adjust(rule, -10, detail, disagreement="D29")
+
+
 def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
-                 limbs: muhurat.InstantPanchanga, stop) -> None:
+                 limbs: muhurat.InstantPanchanga, stop, doshas: list[str]) -> None:
     """Panchaka-rahita, then the lagna family (sign class, gandanta, houses,
-    ashtama lagna)."""
+    ashtama lagna). *doshas* are the weekday-tithi doshas of the instant."""
     o = ctx.opts
     lagna_sign, lagna_lord, asc = ls.compute_lagna_at_jd(jd, ctx.venue.lat, ctx.venue.lon)
     deg = asc % 30.0
@@ -905,10 +1327,15 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     pk = panchaka.panchaka_from_limbs(limbs.tithi_index, vara, limbs.nakshatra_index,
                                       utils.SIGNS.index(lagna_sign) + 1)
     v.limbs["panchaka"] = pk["name"]
-    if not pk["is_free"] and o.panchaka != "off":
-        rule = o.panchaka if o.panchaka != "profile" else (
-            "penalty" if o.profile == "sinhala" else "veto_mrityu_roga")
-        if rule == "veto_mrityu_roga" and pk["name"] in ("Mrityu", "Roga"):
+    if o.panchaka == "veto_solar_mrityu":
+        # The northern reckoning (MC 73-74): the whole degrees the Sun has gone in its
+        # sign, plus four, leave five when divided by nine. Only Mrityu bars a wedding.
+        gone = int(utils.graha_sidereal_longitude(jd, "Sun") % 30.0)
+        if (gone + 4) % 9 == 5:
+            v.veto("panchaka", f"Mrityu panchaka (Sun {gone} deg into its sign)",
+                   disagreement="D12")
+    elif not pk["is_free"] and o.panchaka != "off":
+        if o.panchaka == "veto_mrityu_roga" and pk["name"] in ("Mrityu", "Roga"):
             v.veto("panchaka", f"{pk['name']} panchaka", disagreement="D12")
         else:
             v.adjust("panchaka", -10, f"{pk['name']} panchaka", disagreement="D12")
@@ -921,13 +1348,18 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     best = max(rasi_cls, nav_cls, key=_CLASS_RANK.__getitem__)
     v.limbs.update({"lagna_class": rasi_cls, "navamsa_class": nav_cls})
     if best == "avoid":
-        v.veto("lagna_class", f"{lagna_sign} lagna and {nav} navamsa both avoided",
-               lagna=True, disagreement="D18/D19")
+        detail = f"{lagna_sign} lagna and {nav} navamsa both avoided"
+        if o.lagna_sign == "veto":                                     # D32
+            v.veto("lagna_class", detail, lagna=True, disagreement="D18/D19")
+        else:
+            v.adjust("lagna_class", -10, detail, disagreement="D32")
     else:
         v.adjust("lagna_class", _CLASS_DELTA[best],
                  f"{lagna_sign} ({rasi_cls}), navamsa {nav} ({nav_cls})")
     if nav == lagna_sign:
         v.adjust("vargottama", 8, f"Vargottama {nav}")
+    if o.navamsa_rule == "verse_84" and nav not in _MC_NAVAMSAS:        # D33 variant
+        v.veto("navamsa", f"{nav} navamsa", lagna=True, disagreement="D33")
     if utils.check_gandanta(lagna_sign, deg)[0]:
         v.veto("lagna_gandanta", f"{lagna_sign} {deg:.2f} deg", lagna=True)
 
@@ -940,28 +1372,70 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     def malefics_in(h: int) -> list[str]:
         return [g for g in _MALEFICS if house[g] == h]
 
+    def sign_of(h: int) -> str:
+        return utils.SIGNS[(li + h - 1) % 12]
+
+    def fault(rule: str, detail: str, graha: str, h: int, disagreement: str | None = None) -> None:
+        """A veto, unless the planet that causes it is weakened (D31, MC 88)."""
+        why = _weakened(jd, graha, sign_of(h)) if o.fault_exceptions == "on" else None
+        if why is None:
+            v.veto(rule, detail, lagna=True, disagreement=disagreement)
+        else:
+            v.adjust(rule, -5, f"{detail}, {why}", disagreement="D31")
+
+    if o.weekday_tithi == "veto_unless_benefic":                       # D22 variant
+        good = [g for g in _CANCELLING_BENEFICS if house[g] in _KENDRA_TRIKONA]
+        for rule in doshas:
+            if good:
+                v.adjust(rule, -10, f"cancelled by {', '.join(good)}", disagreement="D22")
+            else:
+                v.veto(rule, "no benefic in an angle or trine", disagreement="D22")
+        if stop():
+            return
+
+    if malefics_in(7):
+        v.veto("malefic_in_7", ", ".join(malefics_in(7)), lagna=True)
+    barred, scored = _MALEFICS_IN_8[o.malefics_in_8]                   # D28
+    hard = [g for g in malefics_in(8) if g in barred]
+    soft = [g for g in malefics_in(8) if g in scored]
+    if hard == ["Mars"]:
+        fault("malefic_in_8", "Mars", "Mars", 8, disagreement="D28")
+    elif hard:
+        v.veto("malefic_in_8", ", ".join(hard), lagna=True, disagreement="D28")
+    if soft:
+        v.adjust("malefic_in_8", -10, ", ".join(soft), disagreement="D28")
     for h in (7, 8):
-        if malefics_in(h):
-            v.veto(f"malefic_in_{h}", ", ".join(malefics_in(h)), lagna=True)
         # The Moon in the 8th is its own veto below; it is not double-counted.
         benefics = [g for g in _BENEFICS if house[g] == h and not (g == "Moon" and h == 8)]
         if benefics:
-            if o.house_rule == "strict":                                   # D15 variant
+            if o.house_rule == "strict" or (o.house_rule == "eighth_empty" and h == 8):  # D15
                 v.veto(f"benefic_in_{h}", ", ".join(benefics), lagna=True, disagreement="D15")
             else:
                 v.adjust(f"benefic_in_{h}", -10, ", ".join(benefics), disagreement="D15")
     if house["Venus"] == 6:
-        v.veto("venus_in_6", "Venus in the 6th (Bhrigu shatka)", lagna=True)
+        fault("venus_in_6", "Venus in the 6th (Bhrigu shatka)", "Venus", 6)
     if house["Moon"] in (6, 8, 12):
-        v.veto("moon_in_dusthana", f"Moon in the {house['Moon']}th", lagna=True)
-    if house["Moon"] == 1:
+        fault("moon_in_dusthana", f"Moon in the {house['Moon']}th", "Moon", house["Moon"])
+    if o.lagna_faults == "extended":                                   # D30, MC 86
+        for rule, broken, detail in (
+            ("saturn_in_12", house["Saturn"] == 12, "Saturn in the 12th"),
+            ("mars_in_10", house["Mars"] == 10, "Mars in the 10th"),
+            ("venus_in_3", house["Venus"] == 3, "Venus in the 3rd"),
+            ("lagna_lord_in_6", house[lagna_lord] == 6, f"{lagna_lord} in the 6th"),
+            ("lagna_lord_in_8", house[lagna_lord] == 8, f"{lagna_lord} in the 8th"),
+            ("moon_in_lagna", house["Moon"] == 1, "Moon in the lagna"),
+        ):
+            if broken:
+                v.veto(rule, detail, lagna=True, disagreement="D30")
+    elif house["Moon"] == 1:
         v.adjust("moon_in_lagna", -5, "Moon in the lagna", disagreement="D15")
     if malefics_in(1):
-        v.veto("malefic_in_lagna", ", ".join(malefics_in(1)), lagna=True)
-    if malefics_in(12) and malefics_in(2):
-        v.veto("papa_kartari", "malefics in the 12th and the 2nd", lagna=True)
-    if malefics_in(6) and malefics_in(8):
-        v.veto("papa_kartari_7th", "malefics in the 6th and the 8th", lagna=True)
+        if o.malefic_in_lagna == "veto":                               # D34
+            v.veto("malefic_in_lagna", ", ".join(malefics_in(1)), lagna=True, disagreement="D34")
+        else:
+            v.adjust("malefic_in_lagna", -10, ", ".join(malefics_in(1)), disagreement="D34")
+    _kartari_rule(o, v, jd, house, sign_of, "papa_kartari", 12, 2)
+    _kartari_rule(o, v, jd, house, sign_of, "papa_kartari_7th", 6, 8)
     if house["Jupiter"] in (1, 5, 7, 9) or house["Venus"] in (1, 7):
         v.adjust("benefic_on_lagna", 10, "Jupiter or Venus in or aspecting the lagna")
     if lagna_lord in _BENEFICS and house[lagna_lord] in (1, 4, 5, 7, 9, 10):
@@ -970,7 +1444,12 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     # Ashtama lagna: the 8th sign from either partner's natal Moon or lagna.
     for who, p in ctx.partners:
         for natal in (p.moon_sign, p.lagna_sign):
-            if natal is not None and (li - utils.SIGNS.index(natal)) % 12 + 1 == 8:
+            if natal is None or (li - utils.SIGNS.index(natal)) % 12 + 1 != 8:
+                continue
+            if o.fault_exceptions == "on" and lagna_sign in _ASHTAMA_EXEMPT_SIGNS:
+                v.adjust("ashtama_lagna", -5, f"{who}: 8th from natal {natal}, of friendly "
+                         "lords", disagreement="D31")
+            else:
                 v.veto("ashtama_lagna", f"{who}: 8th from natal {natal}", lagna=True)
 
 
@@ -1045,13 +1524,13 @@ def _core_of(run: list[tuple[int, Verdict]]) -> list[tuple[int, Verdict]]:
 
 
 def _rank_key(w: dict, opts: VivahaOptions) -> tuple:
-    """Band, core score, a core of 12 minutes or more, Shukla paksha (tamil),
+    """Band, core score, a core of 12 minutes or more, Shukla paksha (the tamil profiles),
     then the earlier date and time -- which also makes the order total."""
     return (
         -_BAND_ORDER[w["band"]],
         -w["core_score"],
         -(w["core_minutes"] >= 12),
-        -(opts.profile == "tamil" and w["shukla"]),
+        -(opts.profile in _TAMIL_PROFILES and w["shukla"]),
         w["date"],
         w["core_start"],
     )
@@ -1186,5 +1665,6 @@ def scan_vivaha(venue: Venue, partners: tuple[Partner, ...], start_date: str,
         "lagna_not_clean_dates": unclean,
         "profile": opts.profile,
         "selectors": opts.selectors(),
+        "disputed_rules": opts.disputed(),
         "rules_not_applied": [dict(r) for r in RULES_NOT_APPLIED],
     }

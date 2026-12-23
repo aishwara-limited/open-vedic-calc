@@ -216,7 +216,8 @@ def test_a_month_that_can_be_computed_is_not_refused():
     assert month_vetoes(DUNEDIN, ROHINI_ANURADHA, "2033-07-10", "12:00", profile="north") == (
         "Ashadha", ["Chaturmas: Ashadha Shukla Trayodashi"])
     assert spans(DHAKA_ON_UTC, ASHWINI_SHRAVANA, "2026-05-09", profile="north",
-                 moderate_nakshatras="allow", guard_minutes=10) == [("00:00", "00:51")]
+                 moderate_nakshatras="allow", day_windows="veto",
+                 guard_minutes=10) == [("00:00", "00:51")]
 
 
 # ---------------------------------------------------------------------------

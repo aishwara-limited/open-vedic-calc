@@ -144,6 +144,8 @@ def test_every_c_library_entry_point_is_serialized():
         vivaha._sun_moon,
         vivaha.combustion,
         vivaha.sankranti_within_12h,
+        # Its arc of vision: a rise or set search, and the Sun at that instant.
+        utils.sun_depression_at_horizon,
         # The lunar month of an instant, and the two new moons it is read from:
         # the wedding scan's, and the day panel's Adhika flag.
         muhurat.lunation,

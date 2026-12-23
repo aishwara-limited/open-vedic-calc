@@ -39,6 +39,13 @@ ASHWINI_MAGHA = (vv.Partner("bride", "Ashwini", "Aries"),
 PUSHYA_REVATI = (vv.Partner("bride", "Pushya", "Cancer"),
                  vv.Partner("groom", "Revati", "Pisces"))
 ALL_DAY = (0, 1440)
+# The strictest reading of every rule the north profile only scores: a test of where a
+# veto begins and ends asks for the vetoes it reads.
+ALL_VETOES = dict(
+    rikta="veto", tuesday="veto", weekday_tithi="veto", day_windows="veto",
+    combustion="orb", combustion_buffer_days=0, partner_bala="both",
+    panchaka="veto_mrityu_roga", house_rule="relaxed", malefics_in_8="all",
+    kartari="any", lagna_faults="standard", fault_exceptions="off", lagna_sign="veto")
 
 
 def at(date_str, hhmm, venue=COLOMBO, partners=ROHINI_ANURADHA, **opts):
@@ -370,9 +377,10 @@ def test_a_window_that_reaches_midnight_ends_at_24_00():
 def test_no_window_holds_a_minute_that_scores_below_fifty():
     # Colombo, 2027-02-28: the clean Taurus stretch opens at 11:00 with minutes
     # scoring 41, below Fair; only its later part is offered.
-    [w] = scan(COLOMBO, PUSHYA_REVATI, "2027-02-28", "2027-02-28", profile="north")
+    [w] = scan(COLOMBO, PUSHYA_REVATI, "2027-02-28", "2027-02-28", profile="north",
+               **ALL_VETOES)
     assert w["min_score"] >= 50 and w["start"] > "11:30"
-    low = at("2027-02-28", "11:15", partners=PUSHYA_REVATI, profile="north")
+    low = at("2027-02-28", "11:15", partners=PUSHYA_REVATI, profile="north", **ALL_VETOES)
     assert not low["vetoed"] and low["score"] < 50 and low["band"] is None
 
 
@@ -586,7 +594,7 @@ BOTH_ASHWINI = (vv.Partner("bride", "Ashwini", "Aries"), vv.Partner("groom", "As
     (COLOMBO, date(2027, 2, 11), 10),       # an ordinary sunrise
 ])
 def test_a_date_alone_is_judged_as_it_is_inside_a_longer_run(venue, day, guard):
-    opts = vv.VivahaOptions(profile="north", guard_minutes=guard)
+    opts = vv.VivahaOptions(profile="north", guard_minutes=guard, **ALL_VETOES)
 
     def judged(first, last):
         ctx = vv._Context(venue, BOTH_ASHWINI, opts, first, last, exhaustive=True)

@@ -165,14 +165,18 @@ def test_ex9_vyatipata_until_about_0906():
 # 10 -----------------------------------------------------------------------
 def test_ex10_panguni_splits_the_profiles():
     assert "solar_month" in rules(at("2027-03-15", "09:00", profile="north"))
-    for profile in ("tamil", "sinhala"):
+    # Pisces is one of the four Sinhala kona months; Tamil practice leaves it open.
+    assert "solar_month" in rules(at("2027-03-15", "09:00", profile="sinhala"))
+    for profile in ("tamil", "tamil_jaffna"):
         assert "solar_month" not in rules(at("2027-03-15", "09:00", profile=profile))
 
 
 # 11 -----------------------------------------------------------------------
 def test_ex11_aadi_and_venus_combust():
-    v = at("2027-07-30", "09:00")
+    v = at("2027-07-30", "09:00", profile="tamil")
     assert {"solar_month", "combust"} <= rules(v)
+    # Aadi is a Tamil closed month; no Sinhala source closes Cancer.
+    assert "solar_month" not in rules(at("2027-07-30", "09:00"))
     assert any(d.startswith("Venus") for d in details(v, "combust"))
 
 
@@ -191,8 +195,9 @@ _PANCHANGA_RULES = {"solar_month", "adhika_masa", "rikta_tithi", "amavasya",
 
 
 def test_ex13_a_clean_day_is_not_clean_for_this_couple():
-    v = at("2027-06-21", "09:00")
+    v = at("2027-06-21", "09:00", solar_months="tamil")
     assert not rules(v) & _PANCHANGA_RULES, rules(v)
+    assert rules(at("2027-06-21", "09:00")) & _PANCHANGA_RULES == {"solar_month"}
     assert "bride: Moon in the 8th from the natal Moon" in details(v, "chandra_bala")
     assert "groom: Pratyak" in details(v, "tara_bala")
     assert vv.scan_vivaha(COLOMBO, COUPLE, "2027-06-21", "2027-06-21")["windows"] == []

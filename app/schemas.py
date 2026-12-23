@@ -1394,22 +1394,34 @@ class VivahaHours(RefusesConventionsSelector):
 
 
 class VivahaVariants(RefusesConventionsSelector):
-    """Every rule the sources disagree on, by its disagreement id. Each default
-    is the documented default; each alternative is the documented variant."""
+    """Every rule the sources disagree on, by its disagreement id. ``profile`` (and
+    null for the buffer) is the profile's documented default; each other value is a
+    named reading. The response's ``selectors`` names the reading in force."""
     limb_reference: Literal["instant", "sunrise"] = Field(
         "instant", description="D1: panchanga limbs at the instant, or at sunrise")
-    rikta: Literal["veto", "penalty"] = Field("veto", description="D2: Rikta tithis")
-    solar_months: Literal["profile", "north", "tamil"] = Field(
-        "profile", description="D3: which forbidden solar-month table applies")
+    rikta: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D2: Rikta tithis")
+    solar_months: Literal[
+        "profile", "north", "tamil", "north_open_libra", "kona", "kona_open_gemini",
+    ] = Field(
+        "profile",
+        description=("D3: the closed solar months. north: Cancer to Libra, Sagittarius, Pisces; "
+                     "north_open_libra: the same with Libra open; tamil: Cancer, Virgo, "
+                     "Sagittarius; kona: Gemini, Virgo, Sagittarius, Pisces; kona_open_gemini: "
+                     "the same with Gemini open"))
     purnima: Literal["profile", "veto", "allow"] = Field(
         "profile", description="D4: Purnima (vetoed by the sinhala profile)")
-    tuesday: Literal["veto", "penalty"] = Field("veto", description="D5: Tuesday")
+    tuesday: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D5: Tuesday")
     ashtami_navami: Literal["profile", "veto", "penalty"] = Field(
-        "profile", description="D6: Ashtami/Navami (vetoed by the tamil profile)")
-    moderate_nakshatras: Literal["veto", "allow"] = Field(
-        "veto", description="D7: Ashwini, Chitra, Shravana, Dhanishta")
-    combustion_buffer_days: int = Field(
-        0, ge=0, le=15, description="D8: days either side of Venus/Jupiter combustion")
+        "profile", description="D6: Ashtami/Navami (vetoed by the tamil profiles)")
+    moderate_nakshatras: Literal["veto", "allow", "allow_seven"] = Field(
+        "veto", description=("D7: allow admits Ashwini, Chitra, Shravana and Dhanishta; "
+                             "allow_seven also Punarvasu, Pushya and Shatabhisha"))
+    combustion_buffer_days: int | None = Field(
+        None, ge=0, le=15,
+        description=("D8: days either side of Venus/Jupiter combustion; null is the profile's "
+                     "(3 for north, 0 otherwise)"))
     eclipse_vedha: Literal["penalty", "veto", "off"] = Field(
         "penalty", description="D9: an eclipse within 3 days")
     vishti: Literal["all", "residence"] = Field(
@@ -1418,13 +1430,18 @@ class VivahaVariants(RefusesConventionsSelector):
         2, ge=0, le=10,
         description=("D11: minutes of real time either side of every veto that it also "
                      "vetoes. With 0 a served minute may touch a veto, never overlap one"))
-    panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off"] = Field(
-        "profile", description="D12: panchaka-rahita weighting")
+    panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off", "veto_solar_mrityu"] = Field(
+        "profile",
+        description=("D12: panchaka. veto_solar_mrityu is the northern reckoning by the Sun's "
+                     "degree, which bars Mrityu alone; the others weigh panchaka-rahita"))
     allowed_hours: VivahaHours | None = Field(
         None, description="D13: allowed clock hours (profile default when absent)")
-    house_rule: Literal["relaxed", "strict"] = Field(
-        "relaxed", description="D15: benefics in the 7th/8th penalised, or vetoed")
-    janma_tara: Literal["penalty", "veto"] = Field("penalty", description="D16: Janma tara")
+    house_rule: Literal["profile", "relaxed", "strict", "eighth_empty"] = Field(
+        "profile", description=("D15: benefics in the 7th/8th: both penalised, both vetoed, or "
+                                "only the 8th vetoed"))
+    janma_tara: Literal["profile", "penalty", "veto", "veto_groom"] = Field(
+        "profile", description=("D16: Janma tara; veto_groom bars it for the groom, but for the "
+                                "10th star"))
     chandra_259: Literal["paksha", "neutral"] = Field(
         "paksha", description="D17: chandra bala 2/5/9")
     dhanu_lagna: Literal["whole", "first_half"] = Field(
@@ -1440,6 +1457,47 @@ class VivahaVariants(RefusesConventionsSelector):
         "both",
         description=("D21: Saturday's Durmuhurtam is the first two of the day's fifteen "
                      "muhurtas, or the third (the one the day panel serves), or both"))
+    weekday_tithi: Literal["profile", "veto", "veto_unless_benefic", "penalty"] = Field(
+        "profile", description=("D22: the Dagdha and Hutashana doshas; veto_unless_benefic lets "
+                                "Jupiter, Venus or Mercury in an angle or trine cancel them"))
+    day_windows: Literal["profile", "veto", "score_gulika", "penalty"] = Field(
+        "profile", description=("D23: Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and "
+                                "Varjyam: vetoed, vetoed but for Gulika, or penalised"))
+    combustion: Literal["profile", "orb", "rising_setting", "penalty", "narrow_orb"] = Field(
+        "profile", description=("D24: Venus or Jupiter near the Sun: vetoed within an orb, vetoed "
+                                "between the star's own setting and rising at the venue, "
+                                "penalised within the orb, or vetoed within a narrower one "
+                                "(6.5 degrees for Venus)"))
+    adhika_masa: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D25: the extra (Adhika) lunar month")
+    partner_bala: Literal["profile", "both", "either", "moon_8th_only"] = Field(
+        "profile", description=("D26: each partner needs both tara and chandra bala, or either, or "
+                                "a good tara and a Moon outside the 8th"))
+    tara_repeats: Literal["profile", "all", "first_only"] = Field(
+        "profile", description=("D27: the bad taras are vetoed in all three cycles of nine stars, "
+                                "or in the first and penalised after"))
+    malefics_in_8: Literal["profile", "all", "mars_nodes_scored", "mars_rahu", "mars_only"] = Field(
+        "profile", description=("D28: which malefics in the 8th veto: all; Mars, with Rahu and "
+                                "Ketu penalised; Mars and Rahu; Mars alone"))
+    kartari: Literal["profile", "any", "any_unless_benefic", "directional", "penalty"] = Field(
+        "profile", description=("D29: malefics either side of the lagna or the 7th: always vetoed; "
+                                "vetoed unless a benefic cancels; vetoed only where the 12th's "
+                                "moves forward and the 2nd's backward; or penalised"))
+    lagna_faults: Literal["profile", "standard", "extended"] = Field(
+        "profile", description=("D30: extended also vetoes Saturn in the 12th, Mars in the 10th, "
+                                "Venus in the 3rd, the lagna lord in the 6th or 8th and the Moon "
+                                "in the lagna"))
+    fault_exceptions: Literal["profile", "off", "on"] = Field(
+        "profile", description=("D31: a weakened Mars in the 8th, Venus in the 6th or Moon in the "
+                                "6th/8th/12th, and an ashtama lagna of friendly lords, are "
+                                "penalised instead of vetoed"))
+    lagna_sign: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D32: a lagna and navamsa both in the avoided class")
+    navamsa_rule: Literal["profile", "class", "verse_84"] = Field(
+        "profile", description=("D33: verse_84 vetoes every navamsa but Gemini, Virgo, Libra, "
+                                "Sagittarius and Pisces"))
+    malefic_in_lagna: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D34: a malefic in the lagna")
 
 
 class VivahaMuhurtaRequest(RefusesConventionsSelector):
@@ -1451,7 +1509,9 @@ class VivahaMuhurtaRequest(RefusesConventionsSelector):
     start_date: BoundedScanStartDate
     end_date: BoundedScanEndDate
     partners: list[VivahaPartner] = Field(min_length=2, max_length=2)
-    profile: Literal["sinhala", "tamil", "north"] = "sinhala"
+    profile: Literal["sinhala", "tamil", "tamil_jaffna", "north"] = Field(
+        "sinhala", description=("The tradition. tamil is Tamil Nadu practice, tamil_jaffna the "
+                                "Jaffna almanac's, north the North Indian"))
     variants: VivahaVariants = Field(default_factory=VivahaVariants)
     step_seconds: int = Field(
         60, ge=60, le=3600, multiple_of=60,
@@ -1508,10 +1568,22 @@ class VivahaRuleNotApplied(BaseModel):
     reason: str
 
 
+class VivahaDisputedRule(BaseModel):
+    """A point the profile's own sources leave open: the reading in force, the other
+    values its selector takes, and why it is open."""
+    rule: str
+    disagreement: str
+    selector: str
+    in_force: str | int
+    alternatives: list[str]
+    reason: str
+
+
 class VivahaMuhurtaResponse(BaseModel):
     windows: list[VivahaWindow]
     clean_window_count: int
     lagna_not_clean_dates: list[VivahaUncleanDate]
-    profile: Literal["sinhala", "tamil", "north"]
+    profile: Literal["sinhala", "tamil", "tamil_jaffna", "north"]
     selectors: dict[str, str | int | bool | list[int]]
+    disputed_rules: list[VivahaDisputedRule]
     rules_not_applied: list[VivahaRuleNotApplied]
