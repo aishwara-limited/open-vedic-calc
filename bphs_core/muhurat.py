@@ -669,6 +669,63 @@ def nakshatra_span(jd_utc: float) -> tuple[int, float, float]:
     return idx + 1, entry, leave
 
 
+# The mean lunation, new moon to new moon, in days. A true one lasts 29.27 to
+# 29.83 (every lunation from 1800 to 2399).
+_LUNATION_DAYS = 29.530588
+
+# How far either side of the mean motion's guess a new moon is searched for. The
+# guess is at most 0.96 days out (the same lunations, at every 0.75 days of each).
+_NEW_MOON_SEARCH_DAYS = 1.5
+
+
+def _new_moon_guesses(jd_utc: float) -> tuple[float, float]:
+    """Where the mean motion puts the new moons before and after *jd_utc*: the
+    elongation AT that instant says how old its lunation is."""
+    age = _elongation(jd_utc) / 360.0 * _LUNATION_DAYS
+    return jd_utc - age, jd_utc - age + _LUNATION_DAYS
+
+
+@utils.serialized_ephemeris
+def lunation(jd_utc: float) -> tuple[float, float]:
+    """``(opened, closes)``: the UTC Julian Days of the two new moons that bracket
+    the instant *jd_utc*. The lunation is ``[opened, closes)``, so the instant of a
+    new moon lies in the one it opens.
+
+    Both are solved on the elongation, from a guess that starts at the instant
+    itself. ``drik.lunar_month`` starts instead at the sunrise of the instant's
+    DATE, counts back one day per tithi, and interpolates within two days of
+    where that lands. Away from the sunrise a new moon can lie outside those two
+    days, and it is then extrapolated without a word: past them, up to 7 minutes
+    wrong at 2.5 days and 8 hours at 3.0 (the worst of 600 lunations, 1800 to
+    2399); before them, by any amount. RAISES ValueError when a new moon is not
+    where it was searched for.
+    """
+    opened, closes = _new_moon_guesses(jd_utc)
+    reach = _NEW_MOON_SEARCH_DAYS
+    return (
+        # Never past the instant: the solver answers up to 9 ms late, and the new
+        # moon that opened this lunation is not after it.
+        _solve_crossing(_elongation, 0.0, opened - reach, min(opened + reach, jd_utc)),
+        _solve_crossing(_elongation, 0.0, closes - reach, closes + reach),
+    )
+
+
+@utils.serialized_ephemeris
+def lunar_month_at(jd_utc: float) -> tuple[int, bool]:
+    """``(month, adhika)`` of the amanta lunar month in force at the UTC Julian
+    Day *jd_utc*: 1 Chaitra .. 12 Phalguna, and whether it is an Adhika
+    (intercalary) one.
+
+    The month is named by the Sun's sign at the new moon that opens it (Pisces:
+    Chaitra). It is Adhika when the Sun is still in that sign at the next new
+    moon: no sankranti falls inside it. It is one answer for the whole Earth, so
+    it takes no place.
+    """
+    opening, closing = (int(utils.graha_sidereal_longitude(jd, "Sun") // 30.0)
+                        for jd in lunation(jd_utc))
+    return (opening + 1) % 12 + 1, opening == closing
+
+
 # Varjyam (tyajya, "to be abandoned"; the vishaghati of north-Indian
 # panchangas) and Amrita Gadiya are slices of the NAKSHATRA, not of the day.
 # The star is counted as STAR_GHATIS ghatis however long it actually lasts;
@@ -847,12 +904,11 @@ def _is_eclipse_day(target_date: date_type, place: drik.Place) -> bool:
 def _is_adhik_maasa(jd: float, place: drik.Place, target_date: date_type) -> bool:
     """True if the lunar month containing *jd* is an Adhika (intercalary) Maasa.
 
-    ``drik.lunar_month`` returns ``[maasa_number, is_leap_month, is_nija_month]``;
-    element 1 (``is_leap_month``) is the adhika flag per pyjhora's own docstring —
-    an adhika maasa is the amanta month whose bracketing new moons fall in the
-    same solar month (no sankranti). The service always runs in LAHIRI ayanamsa
-    (set in utils import), under which this is verified against Adhika Shravana
-    2023. No auspicious samskara is begun in an Adhika Maasa.
+    *jd* is a local-clock Julian Day (the date's noon at *place*); the month is
+    :func:`lunar_month_at`'s, solved at that instant, so neither the sunrise nor a
+    clock far from the Sun bears on it. Verified under the LAHIRI ayanamsa the
+    service runs in against Adhika Shravana 2023. No auspicious samskara is begun
+    in an Adhika Maasa.
 
     RAISES on failure, for the same reason as :func:`_is_eclipse_day`: the None
     this used to return is read downstream as a veto, so an unverifiable month
@@ -862,7 +918,7 @@ def _is_adhik_maasa(jd: float, place: drik.Place, target_date: date_type) -> boo
         "adhik_maasa", target_date, "muhurat_adhika_maasa_check_failed",
         "the Adhika Maasa veto could not be verified for this day",
     ):
-        return bool(drik.lunar_month(jd, place)[1])
+        return lunar_month_at(jd - place.timezone / 24.0)[1]
 
 
 @utils.serialized_ephemeris

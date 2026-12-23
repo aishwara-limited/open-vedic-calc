@@ -53,7 +53,6 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 
 import swisseph as swe
-from jhora.panchanga import drik
 
 from . import eclipses, event_clock, muhurat, panchaka, utils
 from . import lagna_shuddhi as ls
@@ -143,8 +142,7 @@ _ALLOWED_HOURS = {"sinhala": (270, 1140), "tamil": (270, 1140), "north": (0, 144
 # evening or night lagna (after the venue's sunset).
 _PREFERRED_HOURS = {"tamil": (270, 720), "sinhala": (360, 720)}
 
-# Amanta lunar months, as ``drik.lunar_month`` numbers them (1 Chaitra ..
-# 12 Phalguna; it serves Phalguna as 0).
+# Amanta lunar months, as ``muhurat.lunar_month_at`` numbers them from 1.
 MASA_NAMES = ("Chaitra", "Vaishakha", "Jyeshtha", "Ashadha", "Shravana", "Bhadrapada",
               "Ashvin", "Kartika", "Margashirsha", "Pausha", "Magha", "Phalguna")
 _ASHADHA, _KARTIKA = 4, 8
@@ -441,26 +439,6 @@ def sankranti_within_12h(jd: float) -> bool:
     return int(before // 30) != int(after // 30)
 
 
-@utils.serialized_ephemeris
-def lunar_month_at(jd: float, venue: Venue, clock: event_clock.EventClock,
-                   civil: date) -> tuple[int, bool]:
-    """The amanta lunar month containing the UT instant *jd* at the venue, as
-    (1 Chaitra .. 12 Phalguna, whether it is an Adhika month). Raises
-    ``MuhurtaLimbError`` when it cannot be computed: an unknown month is never
-    read as a regular one, nor as one outside Chaturmas."""
-    offset = clock.offset_for(civil)
-    place = utils.make_place("venue", venue.lat, venue.lon, offset)
-    with muhurat._require("lunar_month", civil, "vivaha_lunar_month_failed",
-                          "the lunar month (Adhika masa, Chaturmas) could not be computed"):
-        number, adhika = drik.lunar_month(jd + offset / 24.0, place)[:2]   # pyjhora: local jd
-        masa = int(number)
-        if not 0 <= masa <= 12:
-            raise ValueError(f"lunar month {masa} out of range")
-        if adhika not in (True, False):
-            raise ValueError(f"the Adhika flag is unanswered ({adhika!r})")
-    return masa or 12, bool(adhika)
-
-
 def _utc_of(jd: float) -> datetime:
     """The naive UTC datetime of a UT Julian Day, to the second."""
     y, m, d, hours = swe.revjul(jd)
@@ -544,10 +522,14 @@ class _Context:
         """The lunar month of an instant of *vedic_day* with this tithi, and
         whether it is Adhika. One vaara never holds the same tithi number in two
         lunations, so the month is computed once per (vaara, tithi) and at an
-        instant that has it."""
+        instant that has it. RAISES when it cannot be computed: an unknown month
+        is never read as a regular one, nor as one outside Chaturmas."""
         key = (vedic_day, tithi_index)
         if key not in self._masa:
-            self._masa[key] = lunar_month_at(jd, self.venue, self.clock, civil)
+            with muhurat._require("lunar_month", civil, "vivaha_lunar_month_failed",
+                                  "the lunar month (Adhika masa, Chaturmas) could not "
+                                  "be computed"):
+                self._masa[key] = muhurat.lunar_month_at(jd)
         return self._masa[key]
 
     def sunrise_tithi(self, vedic_day: date, sunrise_hhmm: str) -> int:

@@ -102,42 +102,30 @@ MAX_EPHEMERIS_DATE = date(2400, 1, 9)
 # a house call is not answered from the fallback at any date. The segments that
 # replace it read only inside the Vedic day: over 792 probes (lat -60/0/60 x 6
 # timezone corners x 44 dates, 1800-01-02 and 2399-12-01 among them) both spies
-# stayed within -0.381 d / +1.885 d, inside the tithi/karana row above. Neither
-# MIN_SCANNED_DATE nor MAX_SCANNED_DATE moves: both are set by lunar_month.
+# stayed within -0.381 d / +1.885 d, inside the tithi/karana row above.
 #
-# Re-measured at the edges, driving compute_muhurat_for_day whole across 8
-# timezone corners, the forward ceiling holds: +31.835 d over scanned days
-# 1800-01-02..1806-07-30, and +31.815 d over 2398-12-01..2399-12-01. The forward
-# reach is a property of the lunar month, not of the era.
+# drik.lunar_month is no longer called either: away from the sunrise its search
+# could miss the new moon and extrapolate, which gave a wrong month. The Adhika
+# flag now reads the two new moons that bracket the date's local noon, solved by
+# bisection (bphs_core.muhurat.lunation). They are still the furthest reads of a
+# scanned day, so they set the ceiling below.
 #
-# WHY THERE IS A CEILING AT ALL. _is_adhik_maasa asks whether the amanta month
-# containing the scanned day is intercalary, which needs the new moons
-# bracketing it; the furthest is at most one synodic month away (max ~29.83 d),
-# plus the scanned day and the timezone span (up to 0.583 d at tz=+14).
-#
-# Those terms sum to ~31.4 d, which is BELOW the 31.835 d measured — so state
-# plainly what the remaining ~0.4 d is, rather than quoting a "ceiling" a
-# measurement already exceeds. It is SEARCH OVERSHOOT: pyjhora finds the new
-# moon by iterating, and the iteration evaluates positions slightly PAST the
-# instant it converges on, so the furthest Julian Day touched is a little beyond
-# the event itself. The astronomy bounds the event; the solver adds a small,
-# implementation-dependent tail on top of it.
-#
-# That is precisely why the served bound is set from the MEASURED reach with a
-# margin, and not from the analytic sum: the analytic terms bound the event, and
-# the thing that has to stay inside the files is the furthest READ. Treat ~31.4 d
-# as the astronomical floor under the measurement, never as a proven ceiling over
-# it — an independent re-measurement on a different sample returned +31.602 d for
-# this limb, close to but not equal to the +31.834 d recorded here, which is
-# exactly the kind of solver-dependent variation the 9.018 d margin absorbs.
+# WHY THERE IS A CEILING AT ALL, AND WHAT IT IS. Whether the amanta month that
+# contains the scanned day is intercalary needs the new moons bracketing it. Each
+# is searched for within 1.5 d of where the mean motion puts it, and that is at
+# most one mean lunation (29.531 d) from the date's local noon, which lies between
+# 0.083 d before (tz +14) and 1.000 d after (tz -12) the date's 00:00 UT. So the
+# reach is bounded by construction, whatever the date: -31.114 d to +32.031 d.
+# Measured over every date of 1800-01-02..1806-07-29 and of
+# 2398-12-01..2399-12-01, at 8 timezone corners: -31.089 d to +32.027 d.
 #
 # THE DERIVATION. The shipped Sun/Moon data was bisected against the files
 # actually present: it answers from JD 2378496.4998 (1799-12-31 23:59 UT) to
 # JD 2597651.3531 (2400-01-10 20:28 UT). A scanned day of 2399-12-01 has its
 # 00:00 UT at JD 2597610.5, leaving a budget of 40.853 d before the data ends,
-# against the 31.835 d worst measured reach — a margin of 9.018 d. The tight
-# limit is 2399-12-10, whose budget clears the measured reach by 55 MINUTES;
-# that is a coincidence, not a bound, so the served bound is not set there.
+# against the 32.031 d ceiling: a margin of 8.822 d. The electional scans spend
+# one day of it, or two where a sunrise falls within minutes of midnight, because
+# they compute the days either side of the ones they are asked for.
 #
 # WHAT THIS COSTS, STATED RATHER THAN DISCOVERED LATER: 39 days at the top of
 # the range. A scan may no longer be requested for 2399-12-02..2400-01-09, which
@@ -146,22 +134,16 @@ MAX_EPHEMERIS_DATE = date(2400, 1, 9)
 # shipped files DO cover, with nothing in the response saying so. Refusing a
 # request the service was answering wrongly is the fix, not the regression.
 #
-# THE LOWER BOUND IS DELIBERATELY NOT NARROWED. drik.lunar_month also searches
-# BACKWARD, to an anchor rather than through a window: from 1800-01-02 it
-# reaches -540.974 d, landing on 1798-07-10, and the distance grows day by day
-# while the anchor stays put, then resets. Measured across 1800-01-02..
-# 1806-07-30 that backward reach is a sawtooth with an amplitude to -1605.399 d
-# (1805-10-03) falling back to -17.475 d (1806-07-30). Bounding it away would
-# cost roughly four and a half years of served range.
-#
-# It is not narrowed because the measurement says it would buy nothing. The
-# question that decides it is not "does the search leave the files" (it does)
-# but "does the engine STAY on the fallback afterwards", as it does for a read
-# past the END of the files. Measured, it does not: after _is_adhik_maasa runs
-# at 1800-01-02, 1800-07-21 and 1805-10-03 — the extremes of that sawtooth — an
-# in-span lookup still answers from Swiss data, and so does one taken after a
-# FULL low-edge day compute. The stickiness _is_eclipse_day had to restore
-# around is not symmetric, so no restore was added here and no bound was moved.
+# THE LOWER BOUND IS DELIBERATELY NOT NARROWED. The search for the new moon
+# before the scanned day leaves the files too: from 1800-01-02 to 1800-01-25 it
+# reads dates of late 1799. Bounding that away would cost 24 days of served range
+# and buy nothing. The question that decides it is not "does the search leave the
+# files" (it does) but "does the engine STAY on the fallback afterwards", as it
+# does for a read past the END of the files. Measured, it does not: over 40 dates
+# from 1800-01-02 at 4 timezone corners, not one read of a date the files
+# cover was answered from the fallback, and a lookup after a FULL low-edge day
+# compute is Swiss too. The stickiness _is_eclipse_day had to restore around is
+# not symmetric, so no restore was added here and no bound was moved.
 # That asymmetry is the evidence for a decision NOT to change something, so it
 # is pinned rather than left as a remark:
 # tests/test_muhurat_edge_probe_engine.py::
@@ -188,7 +170,7 @@ _POINT_SPAN_REASON = (
 _SCAN_SPAN_REASON = (
     "the span an electional scan can compute ENTIRELY on the shipped Swiss "
     "Ephemeris data. It is narrower than the range those files cover, because a "
-    "scanned day is not a point lookup: determining the lunar month and yoga for "
+    "scanned day is not a point lookup: determining the lunar month of "
     "one day reads up to ~32 days beyond it, so a day close to the end of the "
     "data would be answered partly from the Moshier fallback"
 )
@@ -342,7 +324,7 @@ BoundedAtDate = _bounded_iso_date_str("at_date", "Transit date")
 BoundedFromDate = _bounded_iso_date_str("from_date", "Timeline start date")
 BoundedToDate = _bounded_iso_date_str("to_date", "Timeline end date")
 # The three electional start_date/end_date pairs take the SCANNED-DAY span, not
-# the point-lookup span above: a scanned day reaches up to +31.8 d past itself,
+# the point-lookup span above: a scanned day reaches up to 32.03 d past itself,
 # so the same date bound that is correct for birth_date lets an accepted scan run
 # off the end of the shipped files. Both ends of the range are bound, not just
 # end_date — the scan iterates every day from start_date to end_date inclusive

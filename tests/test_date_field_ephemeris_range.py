@@ -62,8 +62,8 @@ The muhurat/lagna-shuddhi scanned-day fields ARE now asserted Swiss-backed at
 their bound, which they previously were not. They are bound to a NARROWER span
 than the point-lookup fields — ``MIN_SCANNED_DATE``..``MAX_SCANNED_DATE`` rather
 than ``MIN_EPHEMERIS_DATE``..``MAX_EPHEMERIS_DATE`` — because a scanned day is
-not a point lookup: measured per limb, ``compute_muhurat_for_day`` reaches up to
-+31.835 d past the day it is scanning, so the same date bound that is correct
+not a point lookup: ``compute_muhurat_for_day`` reads up to
+32.03 d past the day it is scanning, so the same date bound that is correct
 for ``birth_date`` let an accepted scan run off the end of the shipped files.
 Every assertion here about "the bound" therefore names the bound that binds THAT
 field; see ``tests/test_scanned_day_ephemeris_reach.py`` for the per-limb
@@ -102,8 +102,8 @@ BELOW_MIN = (MIN_EPHEMERIS_DATE - _ONE_DAY).isoformat()
 ABOVE_MAX = (MAX_EPHEMERIS_DATE + _ONE_DAY).isoformat()
 
 # The three electional start_date/end_date pairs are bound MORE TIGHTLY than the
-# point-lookup fields, because a scanned day reaches up to +31.8 d past itself
-# (see tests/test_scanned_day_ephemeris_reach.py for the per-limb measurement).
+# point-lookup fields, because a scanned day reaches up to 32.03 d past itself
+# (see tests/test_scanned_day_ephemeris_reach.py for the derivation).
 # Every assertion below that names "the bound" therefore has to name the bound
 # that actually binds THAT field — a test carrying one span for all ten fields
 # would pass only by accident once the two spans differ.
@@ -754,8 +754,9 @@ def test_an_at_date_just_past_the_bound_would_have_leaked(swiss_ephemeris: int) 
 #     own panchanga limbs. Re-measured per call site with an instrument that is
 #     not blind to pyjhora's keyword call spelling, ``drik.tithi`` has the
 #     SMALLEST out-of-day reach of any limb (+1.998 d). The second-furthest limb
-#     is ``drik.yogam`` at +24.859 d, which nothing here had mentioned; the
-#     furthest is ``drik.lunar_month`` at +31.834 d.
+#     was ``drik.yogam`` at +24.859 d, which nothing here had mentioned; the
+#     furthest was ``drik.lunar_month`` at +31.834 d. Neither is called any more:
+#     the new moons are solved in ``bphs_core.muhurat.lunation`` and reach as far.
 #   * the earlier spy was declared ``def spy(jd, planet, flags, *a, **k)`` and
 #     survives pyjhora's ``swe.calc_ut(jd, planet, flags=flags)`` only because
 #     its third parameter happens to be spelled ``flags``. Rename it and the
@@ -772,7 +773,8 @@ def test_an_at_date_just_past_the_bound_would_have_leaked(swiss_ephemeris: int) 
 # (measured at 2400-01-09, 1800-01-02 and 2026-05-26 alike, and now pinned by
 # ``tests/test_muhurat_edge_probe_engine.py``).
 #
-# Re-measured, attributing each Moshier call to its call site:
+# Re-measured on the engine as it then was, attributing each Moshier call to its
+# call site:
 #
 #   scanned 1800-01-02  1500/1864 on Moshier, ALL of them ``_is_adhik_maasa``
 #                       (``drik.lunar_month``) searching back to 1798-07-10.
@@ -836,7 +838,7 @@ def test_an_at_date_just_past_the_bound_would_have_leaked(swiss_ephemeris: int) 
 # prevent, because the fallback happens *within* one pyjhora call. It is closed
 # by narrowing the scanned-day bound so those searches have nothing to run off:
 # ``MAX_SCANNED_DATE`` = 2399-12-01 leaves a 40.853 d budget to the end of the
-# data against a 31.835 d worst measured reach. Re-measured after the narrowing,
+# data against a reach of 32.031 d at most. Re-measured after the narrowing,
 # the walk below over the last accepted days finds ZERO in-span loss at every
 # timezone corner, where the same walk at ``MAX_EPHEMERIS_DATE`` lost 122-226
 # calls per request.
@@ -934,8 +936,8 @@ def test_no_accepted_scanned_day_loses_accuracy_to_the_fallback(
     replacement is the point. That test asserted only that the residual did not
     spread INWARD, and deliberately refused to assert the final days were clean
     "because they are not". They are now: the scanned-day fields are bound to
-    ``MAX_SCANNED_DATE``, derived so a scanned day's furthest measured reach
-    (+31.835 d) still lands inside the shipped files.
+    ``MAX_SCANNED_DATE``, derived so a scanned day's furthest reach
+    (32.031 d) still lands inside the shipped files.
 
     So the assertion inverts. Instead of requiring a clear month of margin below
     the bound, this walks the last days the service will ACCEPT — the ones whose

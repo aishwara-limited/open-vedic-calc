@@ -1086,25 +1086,6 @@ def test_the_lunar_month_follows_the_new_moon_within_one_vaara():
 
 
 def test_phalguna_is_month_twelve():
-    clock = vv.event_clock.make_clock(5.5, "Asia/Colombo")
     jd = vv.ls._jd_for_local("2027-03-15", 9 * 60, 5.5)
-    assert vv.lunar_month_at(jd, COLOMBO, clock, date(2027, 3, 15)) == (12, False)
+    assert muhurat.lunar_month_at(jd) == (12, False)
     assert at("2027-03-15", "09:00", profile="north")["limbs"]["lunar_month"] == "Phalguna"
-
-
-@pytest.mark.parametrize("profile", ["north", "tamil", "sinhala"])
-@pytest.mark.parametrize("answer", [
-    RuntimeError("no new moon found"), [13, False, False], [6, None, False]])
-def test_an_unanswerable_lunar_month_fails_closed(monkeypatch, answer, profile):
-    def broken(jd, place):
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    from types import SimpleNamespace
-
-    # Only this module's reader is broken: the day frame's own Adhika check
-    # (bphs_core.muhurat) keeps the real library.
-    monkeypatch.setattr(vv, "drik", SimpleNamespace(lunar_month=broken))
-    with pytest.raises(muhurat.MuhurtaLimbError, match="lunar_month"):
-        at("2027-08-20", "09:00", profile=profile)

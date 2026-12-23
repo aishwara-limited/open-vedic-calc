@@ -120,16 +120,16 @@ timezone offset.
 pairs on `/v1/muhurat`, `/v1/muhurat/lagna-shuddhi` and
 `/v1/muhurat/family-lagna-shuddhi` (including their `/async` submit forms). A
 scanned day is **not** a point lookup: deciding whether its lunar month is
-intercalary needs the new moons bracketing it, and the yoga limb searches
-similarly, so computing one day reads up to **~32 days around it** — measured
-+31.835 d forward at the furthest. Bounding these to the point-lookup span
+intercalary needs the new moons bracketing it, so computing one day reads up to
+**~32 days around it**: 32.031 d forward at most, by the way the new moon is
+searched for, and 32.027 d measured. Bounding these to the point-lookup span
 therefore let an accepted scan run off the end of the data: at 2400-01-09, 53 of
 64 (day, timezone) combinations read past the end of the files and 35 lost
 accuracy on days the files *do* cover, at HTTP 200. The upper bound is pulled in
 by 39 days so the whole of that reach still lands inside the data. The **lower**
 bound is not pulled in, deliberately — the backward search also leaves the files,
 but swisseph's fallback is measured *not* to persist in that direction, so
-narrowing there would cost ~4.5 years of range and buy nothing. A lagna-shuddhi
+narrowing there would cost range (24 days) and buy nothing. A lagna-shuddhi
 scan computes one neighbouring day beyond each end of its request (an instant is
 scored against the sunrise-to-sunrise day that contains it, and night windows
 reach the next date), so it reads one day further each way; measured, that stays
@@ -156,8 +156,8 @@ Two caveats worth knowing, both measured:
   drive none). The cost is that a
   late-born chart can no longer request a timeline running past 2400-01-09.
 - Several limbs legitimately look outside the scanned day — the eclipse veto must
-  find the *next* eclipse, the Adhika-Maasa check reads the bracketing new moons,
-  and the yoga limb searches similarly — so reading past the data at the very
+  find the *next* eclipse, and the Adhika-Maasa check reads the bracketing new
+  moons — so reading past the data at the very
   edge of the range was once unavoidable. Reading past it is not itself the
   defect; no data exists there. The defect is that swisseph *keeps* the fallback
   afterwards, so a later lookup at a date the files **do** cover answers
@@ -175,7 +175,9 @@ Two caveats worth knowing, both measured:
   One attribution correction, since the earlier text carried it: the residue was
   **not** principally the *tithi* search. Measured per limb, `drik.tithi` has the
   **smallest** out-of-day reach (+1.998 d); the two that actually reached the end
-  of the data are `drik.lunar_month` (+31.834 d) and `drik.yogam` (+24.859 d).
+  of the data were `drik.lunar_month` (+31.834 d) and `drik.yogam` (+24.859 d).
+  Neither is called any more: the engine solves the new moons and the limb ends
+  itself, and only the new moons still reach that far.
 
 The node model is the choice most likely to explain a visible discrepancy.
 Measured over 1800–2400 at one-day steps against the real Swiss data files, the
@@ -481,7 +483,9 @@ profile's allowed clock hours on each of the venue's civil dates
 - Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
 - the forbidden solar months of the profile, 12 hours either side of a
   sankranti, and an Adhika month, read at the instant (it begins and ends at a
-  new moon, whatever the hour) whatever `limb_reference` is;
+  new moon, whatever the hour) whatever `limb_reference` is. The two new moons
+  that bracket the instant are solved from the ephemeris, and the Sun's sign at
+  each names the month;
 - every venue date that the visible phase of an eclipse touches. The phase runs
   from the first contact to the last while the Moon or the Sun is up at the
   venue (for the Moon, the penumbral contacts), so an eclipse that crosses

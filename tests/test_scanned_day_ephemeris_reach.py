@@ -5,8 +5,7 @@ the shipped Swiss files cover for a POINT lookup. That is the right bound for
 ``birth_date`` and ``at_date``, which read the instant they name. It is not the
 right bound for the three electional ``start_date``/``end_date`` pairs, because
 ``compute_muhurat_for_day`` reaches well outside the day it is scanning: the
-lunar-month and yoga limbs search for events that are, by construction, not on
-that day.
+new moons that bracket it are, almost always, on other days.
 
 WHAT REACHES HOW FAR — MEASURED, per limb
 -----------------------------------------
@@ -26,7 +25,11 @@ are no longer called: the four panchanga end times and the nakshatra span
 behind Varjyam and Amrita Gadiya are solved by bisection
 (``bphs_core.muhurat._solve_crossing``), whose brackets were measured reaching
 -1.283 d / +2.2 d over latitudes -66..66 x four timezone corners x 13 dates --
-inside the rows above. The forward ceiling is still ``lunar_month``'s.
+inside the rows above.
+
+``drik.lunar_month`` is no longer called either. The two new moons that bracket
+the date's local noon are solved the same way (``bphs_core.muhurat.lunation``),
+and they are still the furthest reads of a scanned day.
 
 ``drik.panchaka_rahitha`` is no longer called either: the panchaka limb is cut
 into per-instant segments in ``bphs_core.panchaka``, which read ``swe.calc_ut``
@@ -36,18 +39,12 @@ back as far as -131.581 d through ``swe.houses_ex`` (measured on base c58b160),
 which a ``calc_ut`` spy cannot see; an ascendant reads no data file, so that
 reach never touched the bound. See the note in ``app/schemas.py``.
 
-Re-measured at the LOW edge (scanned days 1800-01-02..1806-07-30, 8 timezone
-corners), driving ``compute_muhurat_for_day`` whole, the forward ceiling is
-unchanged: **+31.835 d**, at 1800-01-25 and again at 1804-02-11. The forward
-reach is therefore a property of the lunar month, not of the era, which is what
-makes one constant safe to derive from it.
-
 TWO CORRECTIONS TO WHAT THIS REPO PREVIOUSLY RECORDED
 -----------------------------------------------------
 1. ``drik.tithi``'s next-day search was named as a primary cause of the
    end-of-range residual. Measured, it is the SMALLEST of the out-of-day
-   reaches (+1.998 d). The limb that actually reaches furthest forward after
-   ``lunar_month`` is ``drik.yogam``, at +24.859 d, which no note in this
+   reaches (+1.998 d). The limb that then reached furthest forward after
+   ``lunar_month`` was ``drik.yogam``, at +24.859 d, which no note in this
    repository mentioned.
 2. The earlier measurement used a spy declared ``def spy(jd, planet, flags,
    *a, **k)``. pyjhora calls ``swe.calc_ut(jd_utc, planet, flags=flags)`` by
@@ -60,29 +57,26 @@ TWO CORRECTIONS TO WHAT THIS REPO PREVIOUSLY RECORDED
 WHY THE REACH IS BOUNDED AND THE BOUND IS NOT ARBITRARY
 -------------------------------------------------------
 ``_is_adhik_maasa`` asks whether the amanta month containing the scanned day is
-intercalary, which requires the new moons bracketing it. The furthest of those
-is at most one synodic month away (max ~29.83 d), plus the scanned day itself
-and the timezone span (up to 0.583 d at tz=+14) — a ceiling near 31.4 d, against
-the 31.835 d measured. The upper bound is set so that ceiling clears the end of
-the data with margin, and the margin is asserted below rather than asserted to
-exist.
+intercalary, which requires the new moons bracketing it. Each is searched for
+within 1.5 d of the mean motion's guess, and that guess is at most one mean
+lunation (29.531 d) from the date's local noon, itself -0.083 d (tz +14) to
++1.000 d (tz -12) from the date's 00:00 UT. So no scanned day reads behind
+-31.114 d or past +32.031 d, whatever the date: the reach is bounded by
+construction, and ``test_the_new_moons_are_searched_for_within_the_stated_reach``
+holds the search to it. The upper bound clears the end of the data by that ceiling
+with margin, and the margin is asserted below rather than asserted to exist.
 
 WHAT THIS MODULE DOES NOT CLAIM
 -------------------------------
 The lower bound is NOT narrowed, and that is a measured decision rather than an
-omission. ``drik.lunar_month`` also searches BACKWARD, to an anchor rather than
-through a window: from 1800-01-02 it reaches -540.974 d, landing on 1798-07-10,
-and the distance grows day by day because the anchor stays put. It resets
-periodically — measured across 1800-01-02..1806-07-30 the backward reach is a
-sawtooth with an amplitude up to -1605.399 d (at 1805-10-03) that falls back to
--17.475 d (at 1806-07-30). Bounding that away would cost roughly four and a half
-years of the served range.
+omission. From 1800-01-02 to 1800-01-25 the search for the new moon before the
+scanned day reads dates of late 1799, before the files begin.
 
 It is not narrowed because the measurement says it would buy nothing. The
 question that decides it is not "does the search leave the files" — it does —
 but "does the engine STAY on the fallback afterwards", as it does for a read past
-the END of the files. Measured, it does not: after ``_is_adhik_maasa`` runs at
-the extremes of that sawtooth, and after a FULL low-edge day compute, an in-span
+the END of the files. Measured, it does not: after ``_is_adhik_maasa`` runs on
+those dates, and after a FULL low-edge day compute, an in-span
 lookup still answers from Swiss data. The stickiness ``_is_eclipse_day`` had to
 restore around is not symmetric, so no restore was added and no bound was moved.
 That asymmetry is asserted in ``tests/test_muhurat_edge_probe_engine.py``, not
@@ -266,8 +260,8 @@ def test_a_scan_at_the_upper_bound_never_reads_past_the_shipped_files(
     """The upper bound must clear the end of the data by the scan's own reach.
 
     This is the whole point of a separate scanned-day bound. A day lookup that
-    reaches +31.8 d forward cannot be bounded by the same date as a point
-    lookup: at ``MAX_EPHEMERIS_DATE`` the lunar-month and yoga searches run off
+    reaches 32 d forward cannot be bounded by the same date as a point
+    lookup: at ``MAX_EPHEMERIS_DATE`` the search for the next new moon runs off
     the end of the files, swisseph answers them from Moshier and KEEPS that
     fallback, and the rest of the day's limbs — reading Julian Days the files DO
     cover — answer analytically too.
@@ -353,6 +347,36 @@ def test_a_scan_at_the_upper_bound_loses_no_accuracy_to_the_fallback(
     )
 
 
+def test_the_new_moons_are_searched_for_within_the_stated_reach(
+    swiss_ephemeris: int,
+) -> None:
+    """-31.114 d to +32.031 d from the date's 00:00 UT, by construction.
+
+    The derivation of ``MAX_SCANNED_DATE`` (app/schemas.py) rests on that ceiling.
+    400 dates in a row take the noon through every phase of the Moon thirteen
+    times over, so the walk comes within a tenth of a day of both ends: a wider
+    search, or a guess further off, goes past one of them.
+    """
+    global _records
+    reach: list[float] = []
+    for offset in range(400):
+        day = datetime.date(2398, 11, 1) + datetime.timedelta(days=offset)
+        origin = swe.julday(day.year, day.month, day.day, 0.0)
+        for tz in (-12.0, 14.0):
+            with _lock:
+                _records = []
+            swe.calc_ut = _spy
+            try:
+                muhurat._is_adhik_maasa(
+                    origin + 0.5, drik.Place("probe", _PLACE_LAT, _PLACE_LON, tz), day)
+            finally:
+                swe.calc_ut = _real_calc_ut
+            with _lock:
+                reach += [min(_records) - origin, max(_records) - origin]
+    assert -31.114 < min(reach) < -31.0
+    assert 31.9 < max(reach) < 32.031
+
+
 def test_the_upper_bound_is_tight_not_merely_safe(
     swiss_ephemeris: int,
     files_span: tuple[float, float],
@@ -371,8 +395,8 @@ def test_the_upper_bound_is_tight_not_merely_safe(
     gap = (MAX_EPHEMERIS_DATE - last_day).days
     assert 0 < gap <= 60, (
         f"the scanned-day upper bound ({last_day}) sits {gap} days below "
-        f"MAX_EPHEMERIS_DATE ({MAX_EPHEMERIS_DATE}). The measured forward reach "
-        "of a scanned day is ~31.8 d, so a gap of zero cannot be right and a gap "
+        f"MAX_EPHEMERIS_DATE ({MAX_EPHEMERIS_DATE}). The forward reach "
+        "of a scanned day is up to 32.03 d, so a gap of zero cannot be right and a gap "
         "of months is needlessly narrow — re-measure before moving it."
     )
 

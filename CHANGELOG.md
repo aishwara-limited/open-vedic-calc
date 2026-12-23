@@ -159,6 +159,17 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   their own clocks (34° S to 66.5° N), read at every third minute of a year, every
   instant is in the same windows as before.
 
+- **`is_adhik_maasa` no longer depends on the clock or the sunrise.** The two new
+  moons that bracket the date's local noon are now solved from the ephemeris. The
+  library call behind the flag guessed them from the sunrise, looked two days
+  either side, and extrapolated when a new moon lay further out. On a clock six
+  hours from the Sun, a new moon close to a sankranti then took the wrong sign, in
+  both directions: at 0° 92° W on UTC-12 the flag was false on 1869-04-28 to 05-01,
+  inside Adhika Vaishakha, and at 45° N 88° W on UTC-12 it was true on 2199-10-30
+  and on 1 to 3 November, inside a regular Ashvin. The electional scans that bar an
+  Adhika month move with it. At ten cities on their own clocks no date from 1800
+  to 2399 was found to change.
+
 - The electional scans (`/v1/muhurat/lagna-shuddhi`,
   `/v1/muhurat/family-lagna-shuddhi` and their `/async` forms) take each
   instant's `lagna_sign`, `lagna_lord` and event navamsa from the **chart's**
