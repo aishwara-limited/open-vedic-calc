@@ -39,6 +39,21 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   enums; a variant of the other system or two conflicting variants is a
   `422`). See the README section "Star matching".
 
+- **`POST /v1/muhurat/vivaha`**: a wedding muhurta scan for a couple at one
+  venue. Both partners are given by birth star and natal Moon sign; the scan
+  steps through every minute of the profile's allowed hours, applies the
+  wedding rules as vetoes (wedding nakshatras and gandanta padas, Rikta,
+  Amavasya, Tuesday, Vishti and the fixed karanas, Vyatipata and Vaidhriti,
+  Rahu kalam, Yamagandam, Gulika, Durmuhurtam and Varjyam, Venus or Jupiter
+  combust, every date the visible phase of an eclipse touches, an Adhika month
+  at the instant, Chaturmas for the north profile, the lagna's sign class with
+  its navamsa, the event-chart house conditions, ashtama lagna, and each
+  partner's tara and chandra bala), widens every veto by a guard band in real
+  time, and ranks the clean same-lagna windows, whose edges are minute-exact at
+  any `step_seconds` and whose every minute scores 50 or more. A window that
+  reaches the end of the date ends at `24:00`. Each disagreement between sources
+  is an explicit request field with a documented default. See the README.
+
 - Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day
   from sunrise to the next sunrise, cut wherever the panchaka remainder
   changes (at every lagna, tithi and nakshatra boundary). Each segment is
@@ -118,6 +133,42 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   `/v1/*` route answers exactly as before. `/healthz` is unchanged.
 
 ### Changed
+
+- **The `marriage` activity of the lagna-shuddhi scans now prefers a Gemini,
+  Virgo or Libra navamsa lagna**, not a fixed-sign one. The wedding texts list
+  those three as the best wedding lagnas and Leo, Scorpio and Aquarius among
+  the ones to avoid, so the old fixed-sign preference rewarded two avoided
+  signs. A fixed-sign navamsa now earns the marriage bonus only by Vargottama
+  or, for Taurus, the benefic-lord fallback. **Served answers move, and not
+  always up.** At Colombo for 19 to 25 April 2027 and a person born under Rohini,
+  the best instant goes from 22 April 04:45 (Pisces lagna, Scorpio navamsa,
+  Kshema tara, 0.93, `Excellent`) to 23 April 14:39 (Leo lagna, Leo navamsa,
+  Pratyak tara, 0.92, `Fair`): the ranking is by score, and a bad tara caps the
+  band. Over 26 one-week scans of 2027 (every second week) for the same person,
+  9 answers moved: the navamsa served was one of the three best on 9 weeks
+  instead of 5 and one to avoid on 6 instead of 13, and the bands went from 25
+  `Excellent` and 1 `Fair` to 24 `Excellent` and 2 `Good`.
+
+- **A lagna-shuddhi scan now sees a Varjyam that began two dates before.** On a
+  clock far from the Sun a date's sunrise can fall late in the evening, and the
+  last Varjyam of the Vedic day it ends can run past midnight. A scan that began
+  on the next date never computed that day, so `in_varjyam` was false inside the
+  window: at 23.81° N 90.41° E on UTC, 2027-04-10 from 00:00 to 00:41. The day is
+  now computed when its Varjyam can reach the first requested date, and one that
+  has no day frame is the usual `422`. Nothing else moves: at eleven places on
+  their own clocks (34° S to 66.5° N), read at every third minute of a year, every
+  instant is in the same windows as before.
+
+- **`is_adhik_maasa` no longer depends on the clock or the sunrise.** The two new
+  moons that bracket the date's local noon are now solved from the ephemeris. The
+  library call behind the flag guessed them from the sunrise, looked two days
+  either side, and extrapolated when a new moon lay further out. On a clock six
+  hours from the Sun, a new moon close to a sankranti then took the wrong sign, in
+  both directions: at 0° 92° W on UTC-12 the flag was false on 1869-04-28 to 05-01,
+  inside Adhika Vaishakha, and at 45° N 88° W on UTC-12 it was true on 2199-10-30
+  and on 1 to 3 November, inside a regular Ashvin. The electional scans that bar an
+  Adhika month move with it. At ten cities on their own clocks no date from 1800
+  to 2399 was found to change.
 
 - The electional scans (`/v1/muhurat/lagna-shuddhi`,
   `/v1/muhurat/family-lagna-shuddhi` and their `/async` forms) take each

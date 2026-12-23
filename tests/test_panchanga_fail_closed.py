@@ -251,7 +251,7 @@ class TestEclipseAdhikNone:
         assert exc.value.limb == "eclipse"
 
     def test_adhik_maasa_failure_raises(self, monkeypatch):
-        monkeypatch.setattr(m.drik, "lunar_month", _raise)
+        monkeypatch.setattr(m, "lunation", _raise)
         with pytest.raises(m.MuhurtaLimbError) as exc:
             m.compute_muhurat_for_day(PLACE, TARGET)
         assert exc.value.limb == "adhik_maasa"

@@ -50,10 +50,10 @@ depends on what it asks:
 - **Scanned-day fields** (the `start_date` / `end_date` pairs on the muhurat and
   lagna-shuddhi endpoints) take the narrower `MIN_SCANNED_DATE` /
   `MAX_SCANNED_DATE`. Computing one electional day is not one lookup: deciding
-  whether its lunar month is intercalary needs the new moons bracketing it, and
-  the yoga limb searches similarly, so a single scanned day reads up to ~32 days
-  around itself (measured +31.835 d at the furthest). The upper bound is pulled
-  in far enough that the whole of that reach still lands inside these files.
+  whether its lunar month is intercalary needs the new moons bracketing it, so a
+  single scanned day reads up to ~32 days around itself (32.031 d at most, by
+  construction). The upper bound is pulled in far enough that the whole of that
+  reach still lands inside these files.
 
 Both spans are measured against the files this manifest pins, never taken from
 the "AD 1800–2400" label; if the pinned data ever moves, re-measure both.

@@ -41,6 +41,7 @@ from bphs_core import (
     strength,
     transits,
     utils,
+    vivaha,
 )
 from bphs_core.chart import Chart, PersonalData
 
@@ -115,6 +116,9 @@ def test_every_c_library_entry_point_is_serialized():
         # entry point (see the id-space rationale in bphs_core/utils.py).
         utils.graha_sidereal_longitude,
         utils.graha_ecliptic_latitude,
+        # The sunrise and sunset search behind every day frame, the library's
+        # own windows included (utils.apply_day_frame).
+        utils.next_solar_event,
         # Shadbala's own reads: ascendant and meridian, sunrise and sunset,
         # the equation of time (the classical strength inputs).
         strength.strength_inputs,
@@ -135,6 +139,15 @@ def test_every_c_library_entry_point_is_serialized():
         utils.natal_positions,
         # The birth weekday's sunrise read behind the star-matching routes.
         porondam.birth_weekday,
+        # The wedding (vivaha) muhurta's own reads at one instant: the Sun and
+        # Moon, Venus/Jupiter combustion, and the sankranti window.
+        vivaha._sun_moon,
+        vivaha.combustion,
+        vivaha.sankranti_within_12h,
+        # The lunar month of an instant, and the two new moons it is read from:
+        # the wedding scan's, and the day panel's Adhika flag.
+        muhurat.lunation,
+        muhurat.lunar_month_at,
     ]
     for fn in entry_points:
         assert getattr(fn, "_holds_ephemeris_lock", False), (

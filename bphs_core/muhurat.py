@@ -44,11 +44,13 @@ logger = logging.getLogger(__name__)
 #     but a wrong answer.
 #
 # Limbs with ZERO reads anywhere in that pipeline — moonrise, moonset, the four
-# panchanga end-times, the 30-muhurta display table and the personal-balam
-# strings — are the ones that may degrade. (The Amrita Gadiya window is
-# display-only too, but it is cut from the same nakshatra span the Varjyam veto
-# solves, so it has no failure of its own: if that span cannot be solved, the
-# Varjyam limb has already raised.) They still degrade
+# panchanga end-times, the 30-muhurta table and the personal-balam strings — are
+# the ones that may degrade. (The 30-muhurta table does have one reader outside
+# it: the wedding scan, bphs_core/vivaha.py, places Saturday's Durmuhurtam by the
+# table's first two muhurtas, and RAISES when it is handed an empty one. The
+# Amrita Gadiya window is display-only too, but it is cut from the same nakshatra
+# span the Varjyam veto solves, so it has no failure of its own: if that span
+# cannot be solved, the Varjyam limb has already raised.) They still degrade
 # VISIBLY: the served field falls back to its documented sentinel and the limb
 # names itself in ``degraded_limbs``, from which the summary ``degraded`` flag
 # is derived, so the flag and the list cannot disagree.
@@ -158,6 +160,30 @@ def _event_hours(raw: object) -> float:
     return hours
 
 
+def _vaara_sunrises(place: drik.Place, jd: float) -> tuple[float, float]:
+    """``(sunrise, next sunrise)`` of the vaara that begins on the date of the
+    local-clock Julian Day *jd*, each in hours after its OWN date's midnight.
+
+    A vaara runs from one sunrise to the next, about a day later. Where the
+    sunrise moves across local midnight (near the polar circle, on a clock that
+    runs behind the Sun) one date holds two sunrises and, on the way back, one
+    holds none; the first sunrise after each midnight then spans two days, or no
+    time at all. Consecutive sunrises are never half a day from being 24 hours
+    apart, so either reading is told from a real day by its length, and RAISES:
+    that date has no vaara of its own to serve.
+    """
+    rise = _event_hours(drik.sunrise(jd, place)[0])
+    following = _event_hours(drik.sunrise(jd + 1, place)[0])
+    length = 24.0 + following - rise
+    if not 12.0 < length < 36.0:
+        raise ValueError(
+            f"the first sunrises after two consecutive local midnights are "
+            f"{length:.2f} hours apart: the sunrise crosses midnight here, and "
+            f"this date holds {'two sunrises' if length > 36.0 else 'none'}"
+        )
+    return rise, following
+
+
 # Fractions across the combined civil and Vedic day span
 # [min(midnight_utc, jd_rise_utc), max(midnight_utc + 1.0, jd_next_rise_utc)]
 # at which _require_rising_sign_table probes utils.sidereal_houses(..., b"P").
@@ -235,9 +261,9 @@ VARJYAM_HOURS_KEY = "_varjyam_hours"
 # message alone rather than from a stack trace.
 _DAY_FRAME_HINT = (
     "the day frame could not be established — the Sun may neither rise nor set "
-    "at this latitude on this date (polar day/night). Every panchanga limb and "
-    "every candidate window is measured from sunrise/sunset, so no time can be "
-    "recommended without it"
+    "at this latitude on this date (polar day/night), or its sunrise may cross "
+    "local midnight. Every panchanga limb and every candidate window is measured "
+    "from sunrise/sunset, so no time can be recommended without it"
 )
 
 # Named on the polar-circle rising-sign error so a polar-latitude request on a
@@ -643,6 +669,63 @@ def nakshatra_span(jd_utc: float) -> tuple[int, float, float]:
     return idx + 1, entry, leave
 
 
+# The mean lunation, new moon to new moon, in days. A true one lasts 29.27 to
+# 29.83 (every lunation from 1800 to 2399).
+_LUNATION_DAYS = 29.530588
+
+# How far either side of the mean motion's guess a new moon is searched for. The
+# guess is at most 0.96 days out (the same lunations, at every 0.75 days of each).
+_NEW_MOON_SEARCH_DAYS = 1.5
+
+
+def _new_moon_guesses(jd_utc: float) -> tuple[float, float]:
+    """Where the mean motion puts the new moons before and after *jd_utc*: the
+    elongation AT that instant says how old its lunation is."""
+    age = _elongation(jd_utc) / 360.0 * _LUNATION_DAYS
+    return jd_utc - age, jd_utc - age + _LUNATION_DAYS
+
+
+@utils.serialized_ephemeris
+def lunation(jd_utc: float) -> tuple[float, float]:
+    """``(opened, closes)``: the UTC Julian Days of the two new moons that bracket
+    the instant *jd_utc*. The lunation is ``[opened, closes)``, so the instant of a
+    new moon lies in the one it opens.
+
+    Both are solved on the elongation, from a guess that starts at the instant
+    itself. ``drik.lunar_month`` starts instead at the sunrise of the instant's
+    DATE, counts back one day per tithi, and interpolates within two days of
+    where that lands. Away from the sunrise a new moon can lie outside those two
+    days, and it is then extrapolated without a word: past them, up to 7 minutes
+    wrong at 2.5 days and 8 hours at 3.0 (the worst of 600 lunations, 1800 to
+    2399); before them, by any amount. RAISES ValueError when a new moon is not
+    where it was searched for.
+    """
+    opened, closes = _new_moon_guesses(jd_utc)
+    reach = _NEW_MOON_SEARCH_DAYS
+    return (
+        # Never past the instant: the solver answers up to 9 ms late, and the new
+        # moon that opened this lunation is not after it.
+        _solve_crossing(_elongation, 0.0, opened - reach, min(opened + reach, jd_utc)),
+        _solve_crossing(_elongation, 0.0, closes - reach, closes + reach),
+    )
+
+
+@utils.serialized_ephemeris
+def lunar_month_at(jd_utc: float) -> tuple[int, bool]:
+    """``(month, adhika)`` of the amanta lunar month in force at the UTC Julian
+    Day *jd_utc*: 1 Chaitra .. 12 Phalguna, and whether it is an Adhika
+    (intercalary) one.
+
+    The month is named by the Sun's sign at the new moon that opens it (Pisces:
+    Chaitra). It is Adhika when the Sun is still in that sign at the next new
+    moon: no sankranti falls inside it. It is one answer for the whole Earth, so
+    it takes no place.
+    """
+    opening, closing = (int(utils.graha_sidereal_longitude(jd, "Sun") // 30.0)
+                        for jd in lunation(jd_utc))
+    return (opening + 1) % 12 + 1, opening == closing
+
+
 # Varjyam (tyajya, "to be abandoned"; the vishaghati of north-Indian
 # panchangas) and Amrita Gadiya are slices of the NAKSHATRA, not of the day.
 # The star is counted as STAR_GHATIS ghatis however long it actually lasts;
@@ -821,12 +904,11 @@ def _is_eclipse_day(target_date: date_type, place: drik.Place) -> bool:
 def _is_adhik_maasa(jd: float, place: drik.Place, target_date: date_type) -> bool:
     """True if the lunar month containing *jd* is an Adhika (intercalary) Maasa.
 
-    ``drik.lunar_month`` returns ``[maasa_number, is_leap_month, is_nija_month]``;
-    element 1 (``is_leap_month``) is the adhika flag per pyjhora's own docstring —
-    an adhika maasa is the amanta month whose bracketing new moons fall in the
-    same solar month (no sankranti). The service always runs in LAHIRI ayanamsa
-    (set in utils import), under which this is verified against Adhika Shravana
-    2023. No auspicious samskara is begun in an Adhika Maasa.
+    *jd* is a local-clock Julian Day (the date's noon at *place*); the month is
+    :func:`lunar_month_at`'s, solved at that instant, so neither the sunrise nor a
+    clock far from the Sun bears on it. Verified under the LAHIRI ayanamsa the
+    service runs in against Adhika Shravana 2023. No auspicious samskara is begun
+    in an Adhika Maasa.
 
     RAISES on failure, for the same reason as :func:`_is_eclipse_day`: the None
     this used to return is read downstream as a veto, so an unverifiable month
@@ -836,7 +918,7 @@ def _is_adhik_maasa(jd: float, place: drik.Place, target_date: date_type) -> boo
         "adhik_maasa", target_date, "muhurat_adhika_maasa_check_failed",
         "the Adhika Maasa veto could not be verified for this day",
     ):
-        return bool(drik.lunar_month(jd, place)[1])
+        return lunar_month_at(jd - place.timezone / 24.0)[1]
 
 
 @utils.serialized_ephemeris
@@ -895,12 +977,31 @@ def compute_muhurat_for_day(
     # exception handler this replaced was unreachable on exactly the input it
     # was written for.
     with _require("sunrise", target_date, "muhurat_sunrise_failed", _DAY_FRAME_HINT):
-        sr_hours = _event_hours(drik.sunrise(jd, place)[0])
+        sr_hours, next_sr_hours = _vaara_sunrises(place, jd)
         sr = float_hours_to_hhmm(sr_hours)
-        next_sr_hours = _event_hours(drik.sunrise(jd + 1, place)[0])
+    # The sunset is the first one AFTER this sunrise, past midnight or not
+    # (utils.sunset_of_day), so it can exceed 24 hours. Every window below is a
+    # share of the day from sunrise to sunset or of the night from sunset to the
+    # next sunrise; were either not positive, the vetoes cut from it would run
+    # backwards and veto the wrong minutes, so such a frame RAISES.
     with _require("sunset", target_date, "muhurat_sunset_failed", _DAY_FRAME_HINT):
         ss_hours = _event_hours(drik.sunset(jd, place)[0])
+        if not sr_hours < ss_hours < 24.0 + next_sr_hours:
+            raise ValueError(
+                f"the sunset ({ss_hours!r} h) does not lie between the sunrise "
+                f"({sr_hours!r} h) and the next one ({24.0 + next_sr_hours!r} h)"
+            )
         ss = float_hours_to_hhmm(ss_hours)
+
+    # The library picks a window table by the weekday in force AT the Julian Day
+    # it is given, counted from sunrise. At ``jd``, local noon, that is still the
+    # day before wherever the Sun rises after noon: Dawson City, 2033-12-18, a
+    # Sunday with its sunrise at 12:25, was served Saturday's Rahu Kala (40 dates
+    # there in the winter of 2027-28, 32 at Nome, 13 at Akureyri). So the windows
+    # are read at an instant of this date's own vaara: halfway from its sunrise to
+    # the midnight that ends the date. (No sunrise served here is past that
+    # midnight: ``_vaara_sunrises`` has refused such a date.)
+    jd_vaara = swe.julday(y, m, d, 0.5 * (sr_hours + 24.0))
 
     # UTC boundaries of the civil day [midnight_utc, midnight_utc + 1.0] and
     # Vedic day [jd_rise_utc, jd_next_rise_utc]. Computed once here from the
@@ -1069,11 +1170,11 @@ def compute_muhurat_for_day(
     # Durmuhurtam reading is the one this engine vetoes on.
     if target_date.weekday() != 2:  # not Wednesday
         with _require("abhijit_muhurta", target_date, "muhurat_abhijit_failed", _AUSPICIOUS_HINT):
-            ab = drik.abhijit_muhurta(jd, place)
+            ab = drik.abhijit_muhurta(jd_vaara, place)
             auspicious.append({"start": ab[0][:5], "end": ab[1][:5], "label": "Abhijit Muhurta"})
 
     with _require("brahma_muhurtha", target_date, "muhurat_brahma_failed", _AUSPICIOUS_HINT):
-        bm = drik.brahma_muhurtha(jd, place)
+        bm = drik.brahma_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(bm[0]), "end": float_hours_to_hhmm(bm[1]), "label": "Brahma Muhurtha"})
 
     # Vijaya Muhurtha is the 11th of the 15 daytime muhurtas (sunrise to
@@ -1091,11 +1192,11 @@ def compute_muhurat_for_day(
     })
 
     with _require("godhuli_muhurtha", target_date, "muhurat_godhuli_failed", _AUSPICIOUS_HINT):
-        gm = drik.godhuli_muhurtha(jd, place)
+        gm = drik.godhuli_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(gm[0]), "end": float_hours_to_hhmm(gm[1]), "label": "Godhuli Muhurtha"})
 
     with _require("nishita_muhurtha", target_date, "muhurat_nishita_failed", _AUSPICIOUS_HINT):
-        nm = drik.nishita_muhurtha(jd, place)
+        nm = drik.nishita_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(nm[0]), "end": float_hours_to_hhmm(nm[1]), "label": "Nishita Muhurtha"})
 
     # 5. Chogadiya windows — the other half of the candidate set (the favourable
@@ -1107,7 +1208,7 @@ def compute_muhurat_for_day(
         "the chogadiya division failed; its favourable windows are half the "
         "candidate minutes a recommendation is chosen from",
     ):
-        gc = drik.gauri_choghadiya(jd, place)
+        gc = drik.gauri_choghadiya(jd_vaara, place)
         for g_type, g_start, g_end in gc:
             label = _CHOGHADIYA_TYPES.get(g_type, "Unknown")
             chogadiya_list.append({"start": g_start[:5], "end": g_end[:5], "label": label})
@@ -1130,19 +1231,19 @@ def compute_muhurat_for_day(
     )
     inauspicious = []
     with _require("rahu_kaalam", target_date, "muhurat_rahu_kaalam_failed", _VETO_HINT):
-        rk = drik.raahu_kaalam(jd, place)
+        rk = drik.raahu_kaalam(jd_vaara, place)
         inauspicious.append({"start": rk[0][:5], "end": rk[1][:5], "label": "Rahu Kala"})
 
     with _require("yamaganda_kaalam", target_date, "muhurat_yamaganda_failed", _VETO_HINT):
-        yg = drik.yamaganda_kaalam(jd, place)
+        yg = drik.yamaganda_kaalam(jd_vaara, place)
         inauspicious.append({"start": yg[0][:5], "end": yg[1][:5], "label": "Yamagandam"})
 
     with _require("gulikai_kaalam", target_date, "muhurat_gulikai_failed", _VETO_HINT):
-        gk = drik.gulikai_kaalam(jd, place)
+        gk = drik.gulikai_kaalam(jd_vaara, place)
         inauspicious.append({"start": gk[0][:5], "end": gk[1][:5], "label": "Gulika"})
 
     with _require("durmuhurtam", target_date, "muhurat_durmuhurtam_failed", _VETO_HINT):
-        dm = drik.durmuhurtam(jd, place)
+        dm = drik.durmuhurtam(jd_vaara, place)
         # dm list of strings in pairs
         if len(dm) >= 2:
             inauspicious.append({"start": dm[0][:5], "end": dm[1][:5], "label": "Durmuhurtam Period 1"})
@@ -1269,11 +1370,13 @@ def compute_muhurat_for_day(
     #
     # This limb DEGRADES rather than raising, and the line is drawn on what the
     # limb decides, not on how classical it is: the 30-fold division is a named
-    # display table with zero reads anywhere in the scan pipeline (the candidate
-    # minutes come from auspicious_muhurtas + chogadiya, not from here), so its
-    # loss cannot move the recommended instant. Contrast the eclipse /
-    # adhika-maasa flags and the panchaka segments, which raise. The
-    # degradation is explicit: the limb names itself in degraded_limbs.
+    # table that the lagna-shuddhi scans never read (their candidate minutes come
+    # from auspicious_muhurtas + chogadiya, not from here), so its loss cannot
+    # move the instant they recommend. Contrast the eclipse / adhika-maasa flags
+    # and the panchaka segments, which raise. The degradation is explicit: the
+    # limb names itself in degraded_limbs. The wedding scan does read it, for
+    # Saturday's Durmuhurtam (bphs_core/vivaha.py, D21); an empty table is a
+    # missing veto there, so that scan raises for itself.
     #
     # The guard covers ONLY the library call, which had a legitimate
     # environmental failure mode: the division is derived from sunrise/sunset.
@@ -1295,7 +1398,7 @@ def compute_muhurat_for_day(
     all_muhur = []
     m30 = None
     with _degradable("all_muhurtas", degraded_limbs, "muhurat_muhurthas_failed"):
-        m30 = drik.muhurthas(jd, place)
+        m30 = drik.muhurthas(jd_vaara, place)
     if m30 is not None:
         if len(m30) != len(_MUHURTA_NAMES):
             raise ValueError(

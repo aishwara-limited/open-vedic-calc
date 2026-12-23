@@ -28,8 +28,10 @@ the day's tithi/karana NAMES still raise because they ARE the served day
 panchanga.) A limb feeding any of those decides which minute is recommended, and a dropped window or a ``None`` there does not make
 the engine cautious — it silently deletes a veto or a candidate. The limbs with
 **zero** reads anywhere in the scan pipeline (moonrise, moonset, the four
-end-times, the amrita windows, the 30-muhurta display table, the personal
-balam strings) are the ones that may degrade.
+end-times, the amrita windows, the 30-muhurta table, the personal balam strings)
+are the ones that may degrade. (The wedding scan reads the 30-muhurta table for
+Saturday's Durmuhurtam, and raises for itself when it is empty: pinned in
+tests/test_vivaha_edges.py.)
 
 ``TestEveryDrikLimbIsClassified`` is the guard on the split itself: it discovers
 the ``drik`` entry points by PARSING the module (not grepping it), requires each
@@ -158,8 +160,7 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
     "durmuhurtam": (RAISE, "durmuhurtam"),
     "next_solar_eclipse": (RAISE, "eclipse"),
     "next_lunar_eclipse": (RAISE, "eclipse"),
-    "lunar_month": (RAISE, "adhik_maasa"),
-    # --- supplementary: zero reads in the scan pipeline ---
+    # --- supplementary: zero reads in the lagna-shuddhi pipeline ---
     "moonrise": (DEGRADE, "moonrise"),
     "moonset": (DEGRADE, "moonset"),
     "muhurthas": (DEGRADE, "all_muhurtas"),
@@ -169,7 +170,9 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
 # ``drik`` (so the AST sweep above cannot see them). The panchaka segments are
 # one of them too, solved in bphs_core/panchaka.py: their failure RAISES with
 # limb "panchaka", pinned in tests/test_panchaka.py and in
-# ``TestUnverifiableVetoesRaise`` below. ``compute_muhurat_for_day``
+# ``TestUnverifiableVetoesRaise`` below. So is the Adhika flag, read from the two
+# new moons round the date's noon (``lunation``): its failure RAISES with limb
+# "adhik_maasa", pinned in the same class. ``compute_muhurat_for_day``
 # calls ``_limb_end_hours`` once per panchanga end time, in this order, and
 # ``_nakshatra_spans_for_day`` (via ``nakshatra_span``) for the Vedic day's
 # Varjyam and Amrita windows.
@@ -220,9 +223,10 @@ class TestEveryDrikLimbIsClassified:
         empty discovery.
         """
         used = _drik_attrs_used() - NON_LIMB_DRIK_ATTRS
-        # 19 since the panchaka limb stopped calling drik.panchaka_rahitha
-        # (it is solved in bphs_core/panchaka.py now).
-        assert len(used) >= 19, f"AST discovery found only {len(used)} limbs"
+        # 18 since the panchaka limb stopped calling drik.panchaka_rahitha (it is
+        # solved in bphs_core/panchaka.py now) and the Adhika flag stopped calling
+        # drik.lunar_month (solved in lunar_month_at).
+        assert len(used) >= 18, f"AST discovery found only {len(used)} limbs"
         assert used == set(LIMB_CLASSIFICATION), (
             f"unclassified: {used - set(LIMB_CLASSIFICATION)}; "
             f"stale: {set(LIMB_CLASSIFICATION) - used}"
@@ -507,7 +511,7 @@ class TestUnverifiableVetoesRaise:
         assert exc.value.limb == "eclipse"
 
     def test_adhik_maasa_failure_raises(self, monkeypatch):
-        _patch_first_failure(monkeypatch, "lunar_month")
+        monkeypatch.setattr(m, "lunation", _fail_first(m.lunation))
         with pytest.raises(m.MuhurtaLimbError) as exc:
             m.compute_muhurat_for_day(PLACE, TARGET)
         assert exc.value.limb == "adhik_maasa"
@@ -888,7 +892,6 @@ class TestPolarCircleRisingSignEdge:
             "karana",
             "gauri_choghadiya",
             "raahu_kaalam",
-            "lunar_month",
             "next_solar_eclipse",
         ):
             def _forbid(*_a, _name=attr, **_k):
@@ -902,6 +905,12 @@ class TestPolarCircleRisingSignEdge:
             raise AssertionError("expensive limb panchaka_segments ran past polar guard")
 
         monkeypatch.setattr(panchaka, "segments_between", _forbid_panchaka)
+
+        def _forbid_lunation(*_a, **_k):
+            called.append("lunation")
+            raise AssertionError("the Adhika flag's new moons were solved past polar guard")
+
+        monkeypatch.setattr(m, "lunation", _forbid_lunation)
 
         place = utils.make_place(case_id, lat, 15.0, 1.0)
         with caplog.at_level(logging.ERROR, logger="bphs_core.muhurat"):
@@ -955,7 +964,6 @@ class TestPolarCircleRisingSignEdge:
             "karana",
             "gauri_choghadiya",
             "raahu_kaalam",
-            "lunar_month",
             "next_solar_eclipse",
         ):
             def _forbid(*_a, _name=attr, **_k):
@@ -969,6 +977,12 @@ class TestPolarCircleRisingSignEdge:
             raise AssertionError("expensive limb panchaka_segments ran past polar guard")
 
         monkeypatch.setattr(panchaka, "segments_between", _forbid_panchaka)
+
+        def _forbid_lunation(*_a, **_k):
+            called.append("lunation")
+            raise AssertionError("the Adhika flag's new moons were solved past polar guard")
+
+        monkeypatch.setattr(m, "lunation", _forbid_lunation)
 
         place = utils.make_place("PolarEarly", lat, 15.0, 1.0)
         with caplog.at_level(logging.ERROR, logger="bphs_core.muhurat"):

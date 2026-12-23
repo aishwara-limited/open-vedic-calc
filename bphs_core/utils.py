@@ -1097,6 +1097,137 @@ def serialized_ephemeris(fn):
     return wrapper
 
 
+# ---------------------------------------------------------------------------
+# The day frame: which sunrise opens a date, and which sunset closes it.
+#
+# The library finds both by one search from the date's local midnight, and that
+# search is wrong in two ways, each measured against the Sun's own altitude
+# bisected to the horizon:
+#
+#   1. THE SUNSET OF THE DAY BEFORE. ``drik.sunset`` answers with the first
+#      sunset after local midnight. Where the Sun sets AFTER midnight (a
+#      high-latitude summer, most of all on a clock ahead of the Sun) that one
+#      closed the previous day. Fairbanks, 2033-06-06: sunrise 03:37, "sunset"
+#      00:01 of the same date. The library then cut Rahu kalam, Yamagandam,
+#      Gulika, Durmuhurtam, the chogadiya and the thirty muhurtas from a day of
+#      minus three and a half hours. A window that ends before it starts is read
+#      across midnight, as one of nearly 24 hours, and one that starts before the
+#      sunrise is put on the NEXT date. So the first date of a run of such dates
+#      lost its Rahu kalam, Yamagandam and Gulika (unless one of them opens at
+#      the sunrise itself, as Saturday's Gulika does), and every date after it,
+#      the one after the run included, was vetoed from sunrise to midnight by the
+#      windows of the date before. 15 May to 2 August 2027: 33 dates at
+#      Fairbanks, 45 at Dawson City, 18 at Akureyri, 37 at Rovaniemi and 79 at
+#      Nome. One date at each of the first three lost its vetoes; all the others
+#      were vetoed from sunrise to midnight.
+#   2. AN EVENT ALMOST A DAY AWAY. ``swe.rise_trans`` misplaces the event it is
+#      asked for when the search starts only minutes after the previous one of
+#      the same kind: up to 0.5 s at 30 degrees of latitude, 11 s at 50, 5
+#      minutes at 60 and 34 minutes at 65. Measured over 16 latitudes and every
+#      week of 2027, seven minutes after it is too soon, and from fourteen
+#      minutes after it the answer is within 0.01 s. Fairbanks, 2027-06-03: the
+#      previous sunset fell eight minutes before the midnight searched from, and
+#      the sunset of 23:54 was served as 23:36.
+#
+# So a date's day opens at the first sunrise after its local midnight, as it
+# always did, and closes at the first sunset after THAT SUNRISE, and an event
+# found most of a day after the start is placed by a second, near search.
+#
+# The library's window functions (trikalam, durmuhurtam, abhijit_muhurta,
+# brahma_/godhuli_/nishita_muhurtha, gauri_choghadiya, muhurthas) call its own
+# module-level ``sunrise`` and ``sunset``. Those two names are therefore what is
+# pinned, exactly as RISE_FLAGS/SET_FLAGS are above: one definition of the day,
+# for this package and for every window the library cuts from it. The results
+# keep the library's shape and its no-event sentinel, a large negative hour,
+# which ``muhurat._event_hours`` refuses.
+#
+# On an ordinary day nothing moves: over six places from 45 S to 60 N the two
+# definitions agree to within 0.002 s.
+# ---------------------------------------------------------------------------
+
+# An event found more than _FAR_EVENT_DAYS after the start is searched for again,
+# from _NEAR_SEARCH_DAYS before it. The misplaced ones are those more than 0.98
+# days away; measured at every fortieth of a day below that, none was.
+_FAR_EVENT_DAYS = 0.75
+_NEAR_SEARCH_DAYS = 0.25
+
+
+@serialized_ephemeris
+def next_solar_event(
+    jd_utc: float, rsmi: int, geopos: tuple[float, float, float]
+) -> float | None:
+    """The UTC Julian Day of the first sunrise or sunset after *jd_utc*, or None
+    where the Sun has none (polar day or night).
+
+    *rsmi* is the declared convention word (``RISE_FLAGS`` or ``SET_FLAGS``) and
+    *geopos* swisseph's (longitude, latitude, altitude). Searched twice when the
+    event lies far from the start (rationale above). A search can read past the
+    shipped data files; a caller at their edge restores the ephemeris state
+    (``restore_ephemeris_state``).
+    """
+    def search(start: float) -> float | None:
+        status, times = swe.rise_trans(
+            start, swe.SUN, rsmi, geopos, 0.0, 0.0, POSITION_FLAGS)
+        return times[0] if status == 0 else None
+
+    event = search(jd_utc)
+    if event is not None and event - jd_utc > _FAR_EVENT_DAYS:
+        event = search(event - _NEAR_SEARCH_DAYS)
+    return event
+
+
+def _local_event(jd: float, place: drik.Place, rsmi: int, after_hours: float) -> list:
+    """The first event more than *after_hours* after local midnight of the date
+    of the local-clock Julian Day *jd*, in the library's own result shape:
+    ``[hours after that midnight, "HH:MM:SS", local-clock Julian Day]``.
+
+    The Julian Day is the event's own, counted from that midnight like the hours,
+    so a sunset at 24:03 carries the next date. (The library builds it from the
+    clock reading, which has lost the day, and rounds it to the second.)"""
+    y, m, d, _ = swe.revjul(jd)
+    midnight = swe.julday(y, m, d, 0.0)
+    event = next_solar_event(
+        midnight + (after_hours - place.timezone) / 24.0, rsmi,
+        (place.longitude, place.latitude, place.elevation),
+    )
+    # No event is Julian Day 0, which is how the library itself reads one.
+    hours = ((event or 0.0) - midnight) * 24.0 + place.timezone
+    return [hours, jhora_utils.to_dms(hours), midnight + hours / 24.0]
+
+
+def sunrise_of_date(jd: float, place: drik.Place) -> list:
+    """The first sunrise after local midnight of the date of *jd*."""
+    return _local_event(jd, place, RISE_FLAGS, 0.0)
+
+
+def sunset_of_day(jd: float, place: drik.Place) -> list:
+    """The sunset that closes the day opened by :func:`sunrise_of_date`: the
+    first one after it, past midnight or not. A date with no sunrise opens no
+    day, so it has no sunset either."""
+    sunrise = sunrise_of_date(jd, place)
+    if sunrise[0] < 0.0:
+        return sunrise
+    return _local_event(jd, place, SET_FLAGS, sunrise[0])
+
+
+def apply_day_frame() -> None:
+    """Make the library measure its windows from this engine's day, or refuse to
+    run. Read back after it is applied, as every other pin here is."""
+    drik.sunrise = sunrise_of_date
+    drik.sunset = sunset_of_day
+    if drik.sunrise is not sunrise_of_date or drik.sunset is not sunset_of_day:
+        raise RuntimeError(
+            "pinning the day frame did not take effect: drik.sunrise and "
+            "drik.sunset are not this engine's. The library would close a day "
+            "whose sunset falls after midnight at the sunset of the day before, "
+            "and every Rahu kalam, Yamagandam, Gulika and Durmuhurtam cut from it "
+            "would run backwards and veto the wrong minutes."
+        )
+
+
+apply_day_frame()
+
+
 @serialized_ephemeris
 def probe_ephemeris_source(
     jd: float | None = None, body: int | None = None

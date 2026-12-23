@@ -120,16 +120,16 @@ timezone offset.
 pairs on `/v1/muhurat`, `/v1/muhurat/lagna-shuddhi` and
 `/v1/muhurat/family-lagna-shuddhi` (including their `/async` submit forms). A
 scanned day is **not** a point lookup: deciding whether its lunar month is
-intercalary needs the new moons bracketing it, and the yoga limb searches
-similarly, so computing one day reads up to **~32 days around it** — measured
-+31.835 d forward at the furthest. Bounding these to the point-lookup span
+intercalary needs the new moons bracketing it, so computing one day reads up to
+**~32 days around it**: 32.031 d forward at most, by the way the new moon is
+searched for, and 32.027 d measured. Bounding these to the point-lookup span
 therefore let an accepted scan run off the end of the data: at 2400-01-09, 53 of
 64 (day, timezone) combinations read past the end of the files and 35 lost
 accuracy on days the files *do* cover, at HTTP 200. The upper bound is pulled in
 by 39 days so the whole of that reach still lands inside the data. The **lower**
 bound is not pulled in, deliberately — the backward search also leaves the files,
 but swisseph's fallback is measured *not* to persist in that direction, so
-narrowing there would cost ~4.5 years of range and buy nothing. A lagna-shuddhi
+narrowing there would cost range (24 days) and buy nothing. A lagna-shuddhi
 scan computes one neighbouring day beyond each end of its request (an instant is
 scored against the sunrise-to-sunrise day that contains it, and night windows
 reach the next date), so it reads one day further each way; measured, that stays
@@ -156,8 +156,8 @@ Two caveats worth knowing, both measured:
   drive none). The cost is that a
   late-born chart can no longer request a timeline running past 2400-01-09.
 - Several limbs legitimately look outside the scanned day — the eclipse veto must
-  find the *next* eclipse, the Adhika-Maasa check reads the bracketing new moons,
-  and the yoga limb searches similarly — so reading past the data at the very
+  find the *next* eclipse, and the Adhika-Maasa check reads the bracketing new
+  moons — so reading past the data at the very
   edge of the range was once unavoidable. Reading past it is not itself the
   defect; no data exists there. The defect is that swisseph *keeps* the fallback
   afterwards, so a later lookup at a date the files **do** cover answers
@@ -175,7 +175,9 @@ Two caveats worth knowing, both measured:
   One attribution correction, since the earlier text carried it: the residue was
   **not** principally the *tithi* search. Measured per limb, `drik.tithi` has the
   **smallest** out-of-day reach (+1.998 d); the two that actually reached the end
-  of the data are `drik.lunar_month` (+31.834 d) and `drik.yogam` (+24.859 d).
+  of the data were `drik.lunar_month` (+31.834 d) and `drik.yogam` (+24.859 d).
+  Neither is called any more: the engine solves the new moons and the limb ends
+  itself, and only the new moons still reach that far.
 
 The node model is the choice most likely to explain a visible discrepancy.
 Measured over 1800–2400 at one-day steps against the real Swiss data files, the
@@ -452,6 +454,121 @@ The engine computes this itself; it does not use the library's
 `panchaka_rahitha`, whose formula adds one to an already 1-based tithi, nor its
 rising-sign table, whose backward search was measured landing days to months
 from the real sign entry.
+
+### Wedding (vivaha) muhurta (`/v1/muhurat/vivaha`)
+
+A wedding is held at one venue for two people, so this scan takes one venue
+(`venue_latitude`, `venue_longitude`, `venue_timezone`, an IANA zone) and both
+partners, each by `birth_nakshatra` and natal `moon_sign` (the star must lie in
+the sign, or 422), with an optional natal `lagna_sign`, and a `role` of `bride`
+or `groom`. Each partner's limbs carry the role in their names (`bride_tara`);
+two partners of one role are numbered in request order (`bride_1_tara`,
+`bride_2_tara`). No birth data is needed. It steps through every minute of the
+profile's allowed clock hours on each of the venue's civil dates
+`start_date`..`end_date` (the scanned-day span and the
+`MAX_LAGNA_SHUDDHI_DAYS` cap apply) and applies the wedding rules as **vetoes**:
+
+- the eleven wedding nakshatras (Rohini, Mrigashira, Magha, Uttara Phalguni,
+  Hasta, Swati, Anuradha, Mula, Uttara Ashadha, Uttara Bhadrapada, Revati),
+  with Magha pada 1, Mula pada 1 and Revati pada 4 excluded;
+- Amavasya, the Rikta tithis (4, 9, 14), the Dagdha and Hutashana
+  weekday-tithi doshas, Tuesday;
+- Vishti, Shakuni, Chatushpada and Naga karanas; Vyatipata, Vaidhriti,
+  Vishkumbha, Atiganda, Shula, Ganda and Vyaghata yogas;
+- Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam. For a Saturday
+  the sources place Durmuhurtam either at the first two of the day's fifteen
+  muhurtas or at the third, the one the `/v1/muhurat` day panel serves:
+  `durmuhurtam_saturday` (D21) selects `both` (default, the strictest),
+  `first_two` or `third`;
+- Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
+- the forbidden solar months of the profile, 12 hours either side of a
+  sankranti, and an Adhika month, read at the instant (it begins and ends at a
+  new moon, whatever the hour) whatever `limb_reference` is. The two new moons
+  that bracket the instant are solved from the ephemeris, and the Sun's sign at
+  each names the month;
+- every venue date that the visible phase of an eclipse touches. The phase runs
+  from the first contact to the last while the Moon or the Sun is up at the
+  venue (for the Moon, the penumbral contacts), so an eclipse that crosses
+  midnight vetoes both dates, not only the date of its maximum;
+- for the `north` profile, Chaturmas: from the instant Ashadha Shukla Ekadashi
+  (Devshayani) begins until Kartika's bright fortnight opens the season again,
+  read from the amanta lunar month of the instant (Pitru paksha lies inside it).
+  The sources differ on where it ends, so `chaturmas_end` (D20) selects the
+  reading: `dwadashi_sunrise` (default, the strictest) opens at the first sunrise
+  at which Dwadashi, the day of Tulsi vivah, has begun; `ekadashi_sunrise` at the
+  first sunrise at which Ekadashi (Prabodhini) has; `ekadashi_instant` at the
+  instant Ekadashi begins, which can be the afternoon of a day still named
+  Dashami;
+- the lagna: a rasi lagna and navamsa that are BOTH in the avoided class
+  (Aries, Leo, Scorpio, Capricorn, Aquarius; Gemini, Virgo and Libra are best),
+  the water-to-fire lagna gandanta, a malefic in the lagna, 7th or 8th, Venus in
+  the 6th, the Moon in the 6th, 8th or 12th, papa kartari of the lagna or the
+  7th, and an event lagna 8th from either partner's natal Moon or natal lagna;
+- for **each** partner: a Vipat, Pratyak or Naidhana tara, and the Moon in the
+  4th, 8th or 12th from the natal Moon.
+
+A minute is served whole, so it must be clear of every veto from the second it
+opens to the second it closes: a veto that begins or ends inside the minute
+vetoes it, under its own rule. Every veto, whatever its rule, is then widened by
+the guard band (`guard_minutes`, 2 by default): a minute that comes within that
+many minutes of a vetoed instant is vetoed under the same rule, marked `D11`. The
+band is counted in real time, not on the clock face. It crosses sunrise (a minute
+of the previous vaara is vetoed by a window that opens at the next sunrise),
+civil midnight, the edge of the allowed hours and a change of the venue's clock
+(the instants before the change are not offered, and still guard the ones after
+it). `guard_minutes: 0` is allowed and means no margin beyond the rule: a served
+minute can touch a veto and never overlaps one. The one resolution limit is a
+veto shorter than a minute that lies wholly inside one minute.
+
+`step_seconds` (default 60, whole minutes up to 3600) is a sampling step, not a
+resolution. The allowed hours are sampled at their first minute, every step after
+it, and at their last minute, so a step longer than the hours still answers.
+Around every sample that clears the panchanga, the scan evaluates each minute out
+to the neighbouring samples, so every served window and core begins and ends on a
+minute-exact veto boundary at any step. A coarse step can miss a window that lies
+wholly between two samples; it never serves a vetoed minute.
+
+An instant that clears every veto is scored from 50 by the bonuses and
+penalties of the rule set (weekday, paksha, star tier, tara and chandra bala,
+lagna class, Vargottama, benefic placements, panchaka-rahita, Abhijit, the
+profile's time preference). Consecutive clean minutes that each score 50 or more
+and share a rasi lagna form a window; its core is the longest run of a best-class
+navamsa. Bands: Excellent (80+, no penalty larger than 5), Good (65+), Fair
+(50+); a minute below 50 is not offered, so it ends the window it would have
+belonged to. `band`, `core_score` and `adjustments` are those of the core's
+midpoint, and `min_score` is the lowest score of any minute in the window. The
+stated lagna is read at the start of each minute, and a lagna change is not a
+veto and carries no guard, so the sign can turn within the last minute of a
+window. A window belongs to one venue date: one that reaches midnight ends at
+`24:00`, and what follows it is a window of the next date. The response holds the
+top three dates, at most two windows each,
+at least 60 minutes apart, ranked by band, core score, a core of 12 minutes or
+more, Shukla paksha (tamil profile) and then the earlier date and time. A date
+with no window whose panchanga passes at some minute, and whose every such
+minute fails a lagna rule, is listed under `lagna_not_clean_dates` with status
+`panchanga_pure_lagna_not_clean` and the lagna rules that failed, capped at Fair
+and never offered as a window. A date where the lagna passes at some minute but
+no window bands Fair or better is not listed there.
+
+`profile` is `sinhala` (default), `tamil` or `north`. Every point where the
+sources disagree is an explicit field of `variants`, named by its disagreement
+id in the response's `selectors`: `limb_reference` (D1, the tithi, nakshatra,
+yoga and karana at the instant or at sunrise, to the second and not to the minute
+the sunrise is printed as; the lunar month and the ghati either side of a tithi
+junction are always those of the instant), `rikta` (D2),
+`solar_months` (D3), `purnima` (D4), `tuesday` (D5), `ashtami_navami` (D6),
+`moderate_nakshatras` (D7), `combustion_buffer_days` (D8), `eclipse_vedha`
+(D9), `vishti` (D10), `guard_minutes` (D11), `panchaka` (D12), `allowed_hours`
+(D13), `house_rule` (D15), `janma_tara` (D16), `chandra_259` (D17),
+`dhanu_lagna` (D18), `lagna_list` (D19), `chaturmas_end` (D20, `north` only) and
+`durmuhurtam_saturday` (D21). D14 concerns only the printed Sinhala names of two
+tithis and changes no verdict. Rules this scan does not apply are listed in every
+response's `rules_not_applied`. A venue and date with no sunrise-to-sunrise day
+is the 422 `muhurat_limb_error` of the other muhurat scans. So is a date whose
+guard band reaches one: where the sunrise falls within minutes of midnight, the
+band of the date's first or last minute lies in the day of the second date before
+or of the date after, and that day is computed too. The error names the date that
+has no day.
 
 ### Compatibility (`/v1/compat`)
 

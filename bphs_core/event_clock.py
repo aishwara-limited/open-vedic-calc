@@ -34,7 +34,7 @@ from __future__ import annotations
 import functools
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib import resources
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -66,6 +66,12 @@ class EventClock(Protocol):
         """True when the local wall time ``day`` + ``minute_of_day`` names
         exactly one instant and that instant carries ``offset_for(day)``."""
 
+    def local(self, utc: datetime) -> datetime:
+        """The wall time (naive) of the instant ``utc`` (naive UTC), on the offset
+        in force at that instant. Unlike the two methods above it answers for
+        every instant, including those of a clock-change day that no scan offers:
+        an instant exists whether or not its wall time can be served."""
+
 
 @dataclass(frozen=True)
 class FixedOffsetClock:
@@ -76,6 +82,9 @@ class FixedOffsetClock:
 
     def usable(self, day: date, minute_of_day: int) -> bool:
         return True
+
+    def local(self, utc: datetime) -> datetime:
+        return utc + timedelta(hours=self.tz_offset)
 
 
 def _hours(delta: timedelta) -> float:
@@ -138,6 +147,9 @@ class ZoneClock:
         wall = datetime(day.year, day.month, day.day) + timedelta(minutes=minute_of_day)
         earlier, later = self._offsets(wall)
         return earlier == later and _hours(earlier) == self.offset_for(day)
+
+    def local(self, utc: datetime) -> datetime:
+        return utc.replace(tzinfo=UTC).astimezone(self._tz).replace(tzinfo=None)
 
 
 def is_known_zone(tz_name: str) -> bool:

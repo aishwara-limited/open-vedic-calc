@@ -231,8 +231,7 @@ def _vedic_day_frame(place: drik.Place, day: date_type) -> tuple[float, float]:
     """UTC Julian Days of the sunrise that opens *day*'s vaara and of the next
     sunrise, computed exactly as ``compute_muhurat_for_day`` computes them."""
     jd_local_noon = swe.julday(day.year, day.month, day.day, 12.0)
-    rise = muhurat._event_hours(drik.sunrise(jd_local_noon, place)[0])
-    next_rise = muhurat._event_hours(drik.sunrise(jd_local_noon + 1, place)[0])
+    rise, next_rise = muhurat._vaara_sunrises(place, jd_local_noon)
     return (
         muhurat._local_hours_to_utc_jd(day, rise, place.timezone),
         muhurat._local_hours_to_utc_jd(day + timedelta(days=1), next_rise, place.timezone),
@@ -296,6 +295,15 @@ def vaara_at(segments: list[dict] | None, jd_utc: float, vedic_day: date_type) -
             f"the panchaka segment holding JD {jd_utc} names no vaara ({vara!r})",
         )
     return vara
+
+
+def vaara_sunrise(segments: list[dict] | None, jd_utc: float, vedic_day: date_type) -> float:
+    """The UTC Julian Day of the sunrise that opened the vaara holding *jd_utc*,
+    exact where the served ``sunrise`` is cut to its minute. RAISES as
+    :func:`vaara_at` does. *segments* are those of at most three days running, so
+    no two of its vaaras share a weekday."""
+    vara = vaara_at(segments, jd_utc, vedic_day)
+    return min(s["start_jd"] for s in segments or () if s[SEGMENT_VAARA_KEY] == vara)
 
 
 def segment_at(segments: list[dict] | None, jd_utc: float,

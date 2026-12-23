@@ -102,42 +102,30 @@ MAX_EPHEMERIS_DATE = date(2400, 1, 9)
 # a house call is not answered from the fallback at any date. The segments that
 # replace it read only inside the Vedic day: over 792 probes (lat -60/0/60 x 6
 # timezone corners x 44 dates, 1800-01-02 and 2399-12-01 among them) both spies
-# stayed within -0.381 d / +1.885 d, inside the tithi/karana row above. Neither
-# MIN_SCANNED_DATE nor MAX_SCANNED_DATE moves: both are set by lunar_month.
+# stayed within -0.381 d / +1.885 d, inside the tithi/karana row above.
 #
-# Re-measured at the edges, driving compute_muhurat_for_day whole across 8
-# timezone corners, the forward ceiling holds: +31.835 d over scanned days
-# 1800-01-02..1806-07-30, and +31.815 d over 2398-12-01..2399-12-01. The forward
-# reach is a property of the lunar month, not of the era.
+# drik.lunar_month is no longer called either: away from the sunrise its search
+# could miss the new moon and extrapolate, which gave a wrong month. The Adhika
+# flag now reads the two new moons that bracket the date's local noon, solved by
+# bisection (bphs_core.muhurat.lunation). They are still the furthest reads of a
+# scanned day, so they set the ceiling below.
 #
-# WHY THERE IS A CEILING AT ALL. _is_adhik_maasa asks whether the amanta month
-# containing the scanned day is intercalary, which needs the new moons
-# bracketing it; the furthest is at most one synodic month away (max ~29.83 d),
-# plus the scanned day and the timezone span (up to 0.583 d at tz=+14).
-#
-# Those terms sum to ~31.4 d, which is BELOW the 31.835 d measured — so state
-# plainly what the remaining ~0.4 d is, rather than quoting a "ceiling" a
-# measurement already exceeds. It is SEARCH OVERSHOOT: pyjhora finds the new
-# moon by iterating, and the iteration evaluates positions slightly PAST the
-# instant it converges on, so the furthest Julian Day touched is a little beyond
-# the event itself. The astronomy bounds the event; the solver adds a small,
-# implementation-dependent tail on top of it.
-#
-# That is precisely why the served bound is set from the MEASURED reach with a
-# margin, and not from the analytic sum: the analytic terms bound the event, and
-# the thing that has to stay inside the files is the furthest READ. Treat ~31.4 d
-# as the astronomical floor under the measurement, never as a proven ceiling over
-# it — an independent re-measurement on a different sample returned +31.602 d for
-# this limb, close to but not equal to the +31.834 d recorded here, which is
-# exactly the kind of solver-dependent variation the 9.018 d margin absorbs.
+# WHY THERE IS A CEILING AT ALL, AND WHAT IT IS. Whether the amanta month that
+# contains the scanned day is intercalary needs the new moons bracketing it. Each
+# is searched for within 1.5 d of where the mean motion puts it, and that is at
+# most one mean lunation (29.531 d) from the date's local noon, which lies between
+# 0.083 d before (tz +14) and 1.000 d after (tz -12) the date's 00:00 UT. So the
+# reach is bounded by construction, whatever the date: -31.114 d to +32.031 d.
+# Measured over every date of 1800-01-02..1806-07-29 and of
+# 2398-12-01..2399-12-01, at 8 timezone corners: -31.089 d to +32.027 d.
 #
 # THE DERIVATION. The shipped Sun/Moon data was bisected against the files
 # actually present: it answers from JD 2378496.4998 (1799-12-31 23:59 UT) to
 # JD 2597651.3531 (2400-01-10 20:28 UT). A scanned day of 2399-12-01 has its
 # 00:00 UT at JD 2597610.5, leaving a budget of 40.853 d before the data ends,
-# against the 31.835 d worst measured reach — a margin of 9.018 d. The tight
-# limit is 2399-12-10, whose budget clears the measured reach by 55 MINUTES;
-# that is a coincidence, not a bound, so the served bound is not set there.
+# against the 32.031 d ceiling: a margin of 8.822 d. The electional scans spend
+# one day of it, or two where a sunrise falls within minutes of midnight, because
+# they compute the days either side of the ones they are asked for.
 #
 # WHAT THIS COSTS, STATED RATHER THAN DISCOVERED LATER: 39 days at the top of
 # the range. A scan may no longer be requested for 2399-12-02..2400-01-09, which
@@ -146,22 +134,16 @@ MAX_EPHEMERIS_DATE = date(2400, 1, 9)
 # shipped files DO cover, with nothing in the response saying so. Refusing a
 # request the service was answering wrongly is the fix, not the regression.
 #
-# THE LOWER BOUND IS DELIBERATELY NOT NARROWED. drik.lunar_month also searches
-# BACKWARD, to an anchor rather than through a window: from 1800-01-02 it
-# reaches -540.974 d, landing on 1798-07-10, and the distance grows day by day
-# while the anchor stays put, then resets. Measured across 1800-01-02..
-# 1806-07-30 that backward reach is a sawtooth with an amplitude to -1605.399 d
-# (1805-10-03) falling back to -17.475 d (1806-07-30). Bounding it away would
-# cost roughly four and a half years of served range.
-#
-# It is not narrowed because the measurement says it would buy nothing. The
-# question that decides it is not "does the search leave the files" (it does)
-# but "does the engine STAY on the fallback afterwards", as it does for a read
-# past the END of the files. Measured, it does not: after _is_adhik_maasa runs
-# at 1800-01-02, 1800-07-21 and 1805-10-03 — the extremes of that sawtooth — an
-# in-span lookup still answers from Swiss data, and so does one taken after a
-# FULL low-edge day compute. The stickiness _is_eclipse_day had to restore
-# around is not symmetric, so no restore was added here and no bound was moved.
+# THE LOWER BOUND IS DELIBERATELY NOT NARROWED. The search for the new moon
+# before the scanned day leaves the files too: from 1800-01-02 to 1800-01-25 it
+# reads dates of late 1799. Bounding that away would cost 24 days of served range
+# and buy nothing. The question that decides it is not "does the search leave the
+# files" (it does) but "does the engine STAY on the fallback afterwards", as it
+# does for a read past the END of the files. Measured, it does not: over 40 dates
+# from 1800-01-02 at 4 timezone corners, not one read of a date the files
+# cover was answered from the fallback, and a lookup after a FULL low-edge day
+# compute is Swiss too. The stickiness _is_eclipse_day had to restore around is
+# not symmetric, so no restore was added here and no bound was moved.
 # That asymmetry is the evidence for a decision NOT to change something, so it
 # is pinned rather than left as a remark:
 # tests/test_muhurat_edge_probe_engine.py::
@@ -188,7 +170,7 @@ _POINT_SPAN_REASON = (
 _SCAN_SPAN_REASON = (
     "the span an electional scan can compute ENTIRELY on the shipped Swiss "
     "Ephemeris data. It is narrower than the range those files cover, because a "
-    "scanned day is not a point lookup: determining the lunar month and yoga for "
+    "scanned day is not a point lookup: determining the lunar month of "
     "one day reads up to ~32 days beyond it, so a day close to the end of the "
     "data would be answered partly from the Moshier fallback"
 )
@@ -342,7 +324,7 @@ BoundedAtDate = _bounded_iso_date_str("at_date", "Transit date")
 BoundedFromDate = _bounded_iso_date_str("from_date", "Timeline start date")
 BoundedToDate = _bounded_iso_date_str("to_date", "Timeline end date")
 # The three electional start_date/end_date pairs take the SCANNED-DAY span, not
-# the point-lookup span above: a scanned day reaches up to +31.8 d past itself,
+# the point-lookup span above: a scanned day reaches up to 32.03 d past itself,
 # so the same date bound that is correct for birth_date lets an accepted scan run
 # off the end of the shipped files. Both ends of the range are bound, not just
 # end_date — the scan iterates every day from start_date to end_date inclusive
@@ -1380,3 +1362,156 @@ class PorondamResponse(_StarMatchResponse):
     """The twenty porondam.  No verdict: the passing count is not decided."""
     star_count_28: int
     ayusha_difference: int
+
+
+# ---------------------------------------------------------------------------
+# Wedding (vivaha) muhurta -- one venue, two partners (bphs_core/vivaha.py)
+# ---------------------------------------------------------------------------
+
+SignName = Literal[
+    "Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
+    "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces",
+]
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class VivahaPartner(RefusesConventionsSelector):
+    """One partner, by birth star and natal Moon sign (no birth data needed).
+    Both partners may have the same role; the response then names them
+    ``bride_1`` and ``bride_2`` (or ``groom_1`` and ``groom_2``) in request order.
+    The star must lie in the sign; the natal lagna is optional and, when given,
+    adds the ashtama-lagna check from it."""
+    role: Literal["bride", "groom"]
+    birth_nakshatra: NakshatraName
+    moon_sign: SignName
+    lagna_sign: SignName | None = None
+
+
+class VivahaHours(RefusesConventionsSelector):
+    """Allowed clock hours at the venue, [start, end). ``end`` may be 24:00."""
+    start: str = Field(pattern=_HHMM)
+    end: str = Field(pattern=r"^(([01]\d|2[0-3]):[0-5]\d|24:00)$")
+
+
+class VivahaVariants(RefusesConventionsSelector):
+    """Every rule the sources disagree on, by its disagreement id. Each default
+    is the documented default; each alternative is the documented variant."""
+    limb_reference: Literal["instant", "sunrise"] = Field(
+        "instant", description="D1: panchanga limbs at the instant, or at sunrise")
+    rikta: Literal["veto", "penalty"] = Field("veto", description="D2: Rikta tithis")
+    solar_months: Literal["profile", "north", "tamil"] = Field(
+        "profile", description="D3: which forbidden solar-month table applies")
+    purnima: Literal["profile", "veto", "allow"] = Field(
+        "profile", description="D4: Purnima (vetoed by the sinhala profile)")
+    tuesday: Literal["veto", "penalty"] = Field("veto", description="D5: Tuesday")
+    ashtami_navami: Literal["profile", "veto", "penalty"] = Field(
+        "profile", description="D6: Ashtami/Navami (vetoed by the tamil profile)")
+    moderate_nakshatras: Literal["veto", "allow"] = Field(
+        "veto", description="D7: Ashwini, Chitra, Shravana, Dhanishta")
+    combustion_buffer_days: int = Field(
+        0, ge=0, le=15, description="D8: days either side of Venus/Jupiter combustion")
+    eclipse_vedha: Literal["penalty", "veto", "off"] = Field(
+        "penalty", description="D9: an eclipse within 3 days")
+    vishti: Literal["all", "residence"] = Field(
+        "all", description="D10: veto all Vishti, or only Bhadra on earth")
+    guard_minutes: int = Field(
+        2, ge=0, le=10,
+        description=("D11: minutes of real time either side of every veto that it also "
+                     "vetoes. With 0 a served minute may touch a veto, never overlap one"))
+    panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off"] = Field(
+        "profile", description="D12: panchaka-rahita weighting")
+    allowed_hours: VivahaHours | None = Field(
+        None, description="D13: allowed clock hours (profile default when absent)")
+    house_rule: Literal["relaxed", "strict"] = Field(
+        "relaxed", description="D15: benefics in the 7th/8th penalised, or vetoed")
+    janma_tara: Literal["penalty", "veto"] = Field("penalty", description="D16: Janma tara")
+    chandra_259: Literal["paksha", "neutral"] = Field(
+        "paksha", description="D17: chandra bala 2/5/9")
+    dhanu_lagna: Literal["whole", "first_half"] = Field(
+        "whole", description="D18: Sagittarius lagna class")
+    lagna_list: Literal["standard", "alternate"] = Field(
+        "standard", description="D19: which best-lagna list applies")
+    chaturmas_end: Literal["dwadashi_sunrise", "ekadashi_sunrise", "ekadashi_instant"] = Field(
+        "dwadashi_sunrise",
+        description=("D20 (north profile): Chaturmas ends at the first sunrise in Kartika "
+                     "Shukla Dwadashi or later, at the first in Ekadashi or later, or at "
+                     "the instant Ekadashi begins"))
+    durmuhurtam_saturday: Literal["both", "first_two", "third"] = Field(
+        "both",
+        description=("D21: Saturday's Durmuhurtam is the first two of the day's fifteen "
+                     "muhurtas, or the third (the one the day panel serves), or both"))
+
+
+class VivahaMuhurtaRequest(RefusesConventionsSelector):
+    """A wedding muhurta scan: one venue (coordinates and IANA zone), a range of
+    the venue's civil dates, and both partners."""
+    venue_latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    venue_longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    venue_timezone: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_known_zone)]
+    start_date: BoundedScanStartDate
+    end_date: BoundedScanEndDate
+    partners: list[VivahaPartner] = Field(min_length=2, max_length=2)
+    profile: Literal["sinhala", "tamil", "north"] = "sinhala"
+    variants: VivahaVariants = Field(default_factory=VivahaVariants)
+    step_seconds: int = Field(
+        60, ge=60, le=3600, multiple_of=60,
+        description=("Sampling step, in whole minutes up to an hour. The first and "
+                     "the last allowed minute are always sampled. Every minute "
+                     "between the samples either side of a sample that clears the "
+                     "panchanga is evaluated, so served window edges are "
+                     "minute-exact at any step."))
+
+
+class VivahaAdjustment(BaseModel):
+    rule: str
+    delta: int
+    detail: str
+    disagreement: str | None = None
+
+
+class VivahaWindow(BaseModel):
+    """Consecutive clean minutes of one venue date sharing one rasi lagna, none
+    scoring below 50. Times are venue clock HH:MM; ``end`` and ``core_end`` are
+    exclusive, and ``24:00`` when the window reaches the end of the date."""
+    date: str
+    start: str
+    end: str
+    core_start: str
+    core_end: str
+    core_minutes: int
+    lagna: str
+    navamsa: str
+    core_score: int
+    min_score: int
+    band: Literal["Excellent", "Good", "Fair"]
+    adjustments: list[VivahaAdjustment]
+    limbs: dict[str, str | int]
+
+
+class VivahaReason(BaseModel):
+    rule: str
+    minutes: int
+
+
+class VivahaUncleanDate(BaseModel):
+    """A date whose panchanga passes at some minute but whose lagna never does."""
+    date: str
+    status: Literal["panchanga_pure_lagna_not_clean"]
+    band_cap: Literal["Fair"]
+    panchanga_pure_minutes: int
+    reasons: list[VivahaReason]
+    nearest_clean_dates: list[str]
+
+
+class VivahaRuleNotApplied(BaseModel):
+    rule: str
+    reason: str
+
+
+class VivahaMuhurtaResponse(BaseModel):
+    windows: list[VivahaWindow]
+    clean_window_count: int
+    lagna_not_clean_dates: list[VivahaUncleanDate]
+    profile: Literal["sinhala", "tamil", "north"]
+    selectors: dict[str, str | int | bool | list[int]]
+    rules_not_applied: list[VivahaRuleNotApplied]

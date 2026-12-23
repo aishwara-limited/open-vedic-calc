@@ -7,7 +7,9 @@ fallback. ``birth_date`` was not the only date on the wire. NINE further
 ``IsoDateStr`` inputs carried no range check at all — ``at_date``, ``from_date``,
 ``to_date``, and THREE ``start_date``/``end_date`` pairs — and a TENTH,
 ``reference_date``, was missed by the field sweep entirely because it is a
-``date``, not an ``IsoDateStr``, so it never matched that grep. TEN in all, and
+``date``, not an ``IsoDateStr``, so it never matched that grep. TEN in all at
+the time. The wedding muhurta scan (``/v1/muhurat/vivaha``) later added a fourth
+``start_date``/``end_date`` pair, bounded on arrival: TWELVE now, and
 ``_SINGLE_DATE_CASES`` below carries one entry per field.
 
 MEASURED BEFORE THIS CHANGE (base 5e63404, Swiss data present, spying on every
@@ -60,8 +62,8 @@ The muhurat/lagna-shuddhi scanned-day fields ARE now asserted Swiss-backed at
 their bound, which they previously were not. They are bound to a NARROWER span
 than the point-lookup fields — ``MIN_SCANNED_DATE``..``MAX_SCANNED_DATE`` rather
 than ``MIN_EPHEMERIS_DATE``..``MAX_EPHEMERIS_DATE`` — because a scanned day is
-not a point lookup: measured per limb, ``compute_muhurat_for_day`` reaches up to
-+31.835 d past the day it is scanning, so the same date bound that is correct
+not a point lookup: ``compute_muhurat_for_day`` reads up to
+32.03 d past the day it is scanning, so the same date bound that is correct
 for ``birth_date`` let an accepted scan run off the end of the shipped files.
 Every assertion here about "the bound" therefore names the bound that binds THAT
 field; see ``tests/test_scanned_day_ephemeris_reach.py`` for the per-limb
@@ -100,8 +102,8 @@ BELOW_MIN = (MIN_EPHEMERIS_DATE - _ONE_DAY).isoformat()
 ABOVE_MAX = (MAX_EPHEMERIS_DATE + _ONE_DAY).isoformat()
 
 # The three electional start_date/end_date pairs are bound MORE TIGHTLY than the
-# point-lookup fields, because a scanned day reaches up to +31.8 d past itself
-# (see tests/test_scanned_day_ephemeris_reach.py for the per-limb measurement).
+# point-lookup fields, because a scanned day reaches up to 32.03 d past itself
+# (see tests/test_scanned_day_ephemeris_reach.py for the derivation).
 # Every assertion below that names "the bound" therefore has to name the bound
 # that actually binds THAT field — a test carrying one span for all ten fields
 # would pass only by accident once the two spans differ.
@@ -158,6 +160,15 @@ def _family(start, end, **over):
             **_SCAN_EXTRA, **over}
 
 
+def _vivaha(start, end):
+    return {"venue_latitude": 6.9, "venue_longitude": 79.8,
+            "venue_timezone": "Asia/Colombo", "start_date": start, "end_date": end,
+            "partners": [
+                {"role": "bride", "birth_nakshatra": "Rohini", "moon_sign": "Taurus"},
+                {"role": "groom", "birth_nakshatra": "Anuradha", "moon_sign": "Scorpio"},
+            ]}
+
+
 def _compat(d):
     return {"person_a": SAMPLE_A, "person_b": SAMPLE_B, "reference_date": d}
 
@@ -166,7 +177,7 @@ def _compat(d):
 # otherwise-entirely-valid probe, the (lo, hi) span that binds THIS field). The
 # two builders differ only for /v1/dashas, where the birth-relative cap and the
 # ordering guard would otherwise answer instead of the bound — see
-# _dashas_valid_at. The span is carried per case because the six scanned-day
+# _dashas_valid_at. The span is carried per case because the eight scanned-day
 # fields are bound more tightly than the four point-lookup ones.
 _SINGLE_DATE_CASES = [
     ("at_date", "/v1/transits", "at_date",
@@ -187,6 +198,10 @@ _SINGLE_DATE_CASES = [
      lambda d: _family(d, d), lambda d: _family(d, d), _SCAN_BOUNDS),
     ("family.end_date", "/v1/muhurat/family-lagna-shuddhi", "end_date",
      lambda d: _family(d, d), lambda d: _family(d, d), _SCAN_BOUNDS),
+    ("vivaha.start_date", "/v1/muhurat/vivaha", "start_date",
+     lambda d: _vivaha(d, d), lambda d: _vivaha(d, d), _SCAN_BOUNDS),
+    ("vivaha.end_date", "/v1/muhurat/vivaha", "end_date",
+     lambda d: _vivaha(d, d), lambda d: _vivaha(d, d), _SCAN_BOUNDS),
     ("reference_date", "/v1/compat", "reference_date", _compat, _compat,
      _POINT_BOUNDS),
 ]
@@ -288,16 +303,16 @@ def test_every_request_model_date_field_is_bounded():
     )
 
 
-def test_the_non_birth_date_field_count_is_ten():
+def test_the_non_birth_date_field_count_is_twelve():
     """Pins the number this module's docstring states.
 
-    Ten distinct declaration sites, not ten models: birth_date is declared once
-    on BoundedPersonFields and inherited, while start_date/end_date are declared
-    separately on each of the three scan request models.
+    Twelve distinct declaration sites, not twelve models: birth_date is declared
+    once on BoundedPersonFields and inherited, while start_date/end_date are
+    declared separately on each of the four scan request models.
     """
     non_birth = sorted(k for k in _request_model_date_fields() if k[1] != "birth_date")
-    assert len(non_birth) == 10, (
-        f"expected 10 non-birth date fields on request models, found "
+    assert len(non_birth) == 12, (
+        f"expected 12 non-birth date fields on request models, found "
         f"{len(non_birth)}:\n" + "\n".join(f"  - {m}.{f}" for m, f in non_birth)
         + "\n\nIf a date input was added or removed, update the count in this "
         "module's docstring, app/schemas.py and CLAUDE.md together — and add a "
@@ -313,8 +328,8 @@ def test_the_case_table_covers_every_non_birth_date_field():
         f"case table covers {sorted(covered)} but the request models declare "
         f"{sorted(declared)}; missing {sorted(declared - covered)}"
     )
-    assert len(_SINGLE_DATE_CASES) == 10, (
-        f"expected one case per non-birth date field (10), got {len(_SINGLE_DATE_CASES)}"
+    assert len(_SINGLE_DATE_CASES) == 12, (
+        f"expected one case per non-birth date field (12), got {len(_SINGLE_DATE_CASES)}"
     )
 
 
@@ -739,8 +754,9 @@ def test_an_at_date_just_past_the_bound_would_have_leaked(swiss_ephemeris: int) 
 #     own panchanga limbs. Re-measured per call site with an instrument that is
 #     not blind to pyjhora's keyword call spelling, ``drik.tithi`` has the
 #     SMALLEST out-of-day reach of any limb (+1.998 d). The second-furthest limb
-#     is ``drik.yogam`` at +24.859 d, which nothing here had mentioned; the
-#     furthest is ``drik.lunar_month`` at +31.834 d.
+#     was ``drik.yogam`` at +24.859 d, which nothing here had mentioned; the
+#     furthest was ``drik.lunar_month`` at +31.834 d. Neither is called any more:
+#     the new moons are solved in ``bphs_core.muhurat.lunation`` and reach as far.
 #   * the earlier spy was declared ``def spy(jd, planet, flags, *a, **k)`` and
 #     survives pyjhora's ``swe.calc_ut(jd, planet, flags=flags)`` only because
 #     its third parameter happens to be spelled ``flags``. Rename it and the
@@ -757,7 +773,8 @@ def test_an_at_date_just_past_the_bound_would_have_leaked(swiss_ephemeris: int) 
 # (measured at 2400-01-09, 1800-01-02 and 2026-05-26 alike, and now pinned by
 # ``tests/test_muhurat_edge_probe_engine.py``).
 #
-# Re-measured, attributing each Moshier call to its call site:
+# Re-measured on the engine as it then was, attributing each Moshier call to its
+# call site:
 #
 #   scanned 1800-01-02  1500/1864 on Moshier, ALL of them ``_is_adhik_maasa``
 #                       (``drik.lunar_month``) searching back to 1798-07-10.
@@ -821,7 +838,7 @@ def test_an_at_date_just_past_the_bound_would_have_leaked(swiss_ephemeris: int) 
 # prevent, because the fallback happens *within* one pyjhora call. It is closed
 # by narrowing the scanned-day bound so those searches have nothing to run off:
 # ``MAX_SCANNED_DATE`` = 2399-12-01 leaves a 40.853 d budget to the end of the
-# data against a 31.835 d worst measured reach. Re-measured after the narrowing,
+# data against a reach of 32.031 d at most. Re-measured after the narrowing,
 # the walk below over the last accepted days finds ZERO in-span loss at every
 # timezone corner, where the same walk at ``MAX_EPHEMERIS_DATE`` lost 122-226
 # calls per request.
@@ -919,8 +936,8 @@ def test_no_accepted_scanned_day_loses_accuracy_to_the_fallback(
     replacement is the point. That test asserted only that the residual did not
     spread INWARD, and deliberately refused to assert the final days were clean
     "because they are not". They are now: the scanned-day fields are bound to
-    ``MAX_SCANNED_DATE``, derived so a scanned day's furthest measured reach
-    (+31.835 d) still lands inside the shipped files.
+    ``MAX_SCANNED_DATE``, derived so a scanned day's furthest reach
+    (32.031 d) still lands inside the shipped files.
 
     So the assertion inverts. Instead of requiring a clear month of margin below
     the bound, this walks the last days the service will ACCEPT — the ones whose
@@ -967,6 +984,12 @@ def test_no_accepted_lagna_shuddhi_scan_loses_accuracy_at_either_edge(
     ``MIN_SCANNED_DATE`` (before the data, where a Moshier answer is not a loss).
     Measured when the neighbour days were introduced: zero in-span fallback at
     either bound, at every timezone corner, for the solo and the family route.
+
+    The wedding (vivaha) scan builds the same day frame, and adds reads of its
+    own: Venus/Jupiter combustion up to ``combustion_buffer_days`` either side,
+    the eclipse flag of the three dates either side, the limbs at the vaara's
+    sunrise (``limb_reference``) and, for the north profile, the lunar month of
+    Chaturmas. It is probed at both bounds with each of those at its widest.
     """
     failures: list[str] = []
     for day in (MAX_SCANNED_DATE, MIN_SCANNED_DATE):
@@ -974,7 +997,13 @@ def test_no_accepted_lagna_shuddhi_scan_loses_accuracy_at_either_edge(
         cases = [
             ("/v1/muhurat/lagna-shuddhi", _lagna(iso, iso, timezone_offset_hours=tz))
             for tz in _TZ_CORNERS
-        ] + [("/v1/muhurat/family-lagna-shuddhi", _family(iso, iso))]
+        ] + [("/v1/muhurat/family-lagna-shuddhi", _family(iso, iso))] + [
+            ("/v1/muhurat/vivaha", {**_vivaha(iso, iso), "profile": profile,
+                                    "variants": variants})
+            for profile in ("sinhala", "north")
+            for variants in ({}, {"combustion_buffer_days": 15, "eclipse_vedha": "veto",
+                                  "limb_reference": "sunrise"})
+        ]
         for endpoint, body in cases:
             in_span, moshier, total = _in_span_fallback_during(endpoint, body)
             if in_span:
