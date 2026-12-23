@@ -54,6 +54,21 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   reaches the end of the date ends at `24:00`. Each disagreement between sources
   is an explicit request field with a documented default. See the README.
 
+- **The wedding rules of `/v1/muhurat/vivaha` follow each tradition's own sources.**
+  The README's table names the source of every rule. The `north` profile now only
+  scores Tuesday, the Rikta tithis, the weekday-tithi doshas and the day's windows;
+  asks for one of star and Moon for each partner; closes Venus and Jupiter by their
+  own setting and rising at the venue; bars Mrityu panchaka by the Sun's degree; and
+  reads the classical house rules whole: the 7th empty, no benefic or lagna lord in
+  the 8th, five further lagna faults, and the text's own exceptions. The `sinhala`
+  closed months are the four kona months, so Cancer opens and Gemini and Pisces
+  close. The `tamil` profile keeps the 8th empty of benefics and lets the 4th and
+  12th Moon lower the score. A new profile, `tamil_jaffna`, follows a Jaffna
+  almanac. What the sources leave open keeps its earlier reading, is a named variant
+  (thirteen new selectors, D22 to D34, and new values of D2, D3, D5, D7, D8, D12, D15
+  and D16) and is listed in the new response field `disputed_rules`. The response's
+  `selectors` names the reading in force, never `profile`.
+
 - Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day
   from sunrise to the next sunrise, cut wherever the panchaka remainder
   changes (at every lagna, tithi and nakshatra boundary). Each segment is

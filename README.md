@@ -466,7 +466,9 @@ two partners of one role are numbered in request order (`bride_1_tara`,
 `bride_2_tara`). No birth data is needed. It steps through every minute of the
 profile's allowed clock hours on each of the venue's civil dates
 `start_date`..`end_date` (the scanned-day span and the
-`MAX_LAGNA_SHUDDHI_DAYS` cap apply) and applies the wedding rules as **vetoes**:
+`MAX_LAGNA_SHUDDHI_DAYS` cap apply) and applies the wedding rules as **vetoes**.
+The list below is the strictest reading; "What each tradition vetoes" says which of
+them a profile only scores, and why:
 
 - the eleven wedding nakshatras (Rohini, Mrigashira, Magha, Uttara Phalguni,
   Hasta, Swati, Anuradha, Mula, Uttara Ashadha, Uttara Bhadrapada, Revati),
@@ -480,7 +482,8 @@ profile's allowed clock hours on each of the venue's civil dates
   muhurtas or at the third, the one the `/v1/muhurat` day panel serves:
   `durmuhurtam_saturday` (D21) selects `both` (default, the strictest),
   `first_two` or `third`;
-- Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
+- Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11, or, for
+  the `north` profile, the days either star is not seen at the venue at all;
 - the forbidden solar months of the profile, 12 hours either side of a
   sankranti, and an Adhika month, read at the instant (it begins and ends at a
   new moon, whatever the hour) whatever `limb_reference` is. The two new moons
@@ -543,14 +546,85 @@ window. A window belongs to one venue date: one that reaches midnight ends at
 `24:00`, and what follows it is a window of the next date. The response holds the
 top three dates, at most two windows each,
 at least 60 minutes apart, ranked by band, core score, a core of 12 minutes or
-more, Shukla paksha (tamil profile) and then the earlier date and time. A date
+more, Shukla paksha (the two tamil profiles) and then the earlier date and time. A date
 with no window whose panchanga passes at some minute, and whose every such
 minute fails a lagna rule, is listed under `lagna_not_clean_dates` with status
 `panchanga_pure_lagna_not_clean` and the lagna rules that failed, capped at Fair
 and never offered as a window. A date where the lagna passes at some minute but
 no window bands Fair or better is not listed there.
 
-`profile` is `sinhala` (default), `tamil` or `north`. Every point where the
+#### What each tradition vetoes
+
+`profile` is `sinhala` (default), `tamil` (Tamil Nadu practice), `tamil_jaffna`
+(a Jaffna almanac's) or `north`. **veto** means the minute is never offered;
+**score** means it is offered and ranked lower, with the reason in `adjustments`.
+A cell in *italics* is still open: the tradition's own sources disagree or are
+silent, the reading is the one this engine already had, and the response says so.
+
+| Rule (variant field) | `north` | `tamil` | `tamil_jaffna` | `sinhala` |
+|---|---|---|---|---|
+| Closed solar months (`solar_months`) | Cancer to *Libra*, Sagittarius, Pisces [1][2] | Cancer, Virgo, Sagittarius [6] | the same; Gemini, Leo and Pisces middling [5] | *Gemini*, Virgo, Sagittarius, Pisces [9] |
+| Extra lunar month (`adhika_masa`) | veto [1][2] | *veto* | *veto* | *veto* |
+| Tuesday (`tuesday`) | *score* [2] | veto [6][7][8] | veto [5] | *veto* |
+| Rikta tithis (`rikta`) | *score* [2] | *veto* | *veto* | *veto* |
+| Dagdha, Hutashana (`weekday_tithi`) | *score* [2] | veto | veto | veto |
+| Rahu kalam, Yamagandam, Gulika, Durmuhurtam, Varjyam (`day_windows`) | score [2] | veto [6][7][8] | veto, Gulika score [5] | veto |
+| Venus or Jupiter near the Sun (`combustion`) | *veto while the star is set*, and 3 days either side [3] | *veto within the orb* | score [5] | *veto within the orb* |
+| Star and Moon of each partner (`partner_bala`) | *one of the two is enough* [2] | star; of the Moon only the 8th, 4th and 12th score [7][8] | the same [5] | *both* |
+| Repeats of the bad stars (`tara_repeats`) | veto | veto | first nine stars veto, repeats score [5] | veto |
+| Panchaka (`panchaka`) | *Mrityu by the Sun's degree* [1][4] | Mrityu, Roga by the lagna | the same | score |
+| Malefic in the lagna (`malefic_in_lagna`) | veto [1][10] | veto | *veto* | *veto* |
+| 7th empty of benefics too (`house_rule`) | veto [1][10] | *score* | *score* | *score* |
+| 8th empty of benefics too (`house_rule`) | veto [1] | veto [6] | veto [5] | *score* |
+| Malefics in the 8th (`malefics_in_8`) | Mars; *Rahu and Ketu score*; the Sun and Saturn are free [1][11] | all | all | *all* |
+| Kartari (`kartari`) | only closing in on the lagna, and not cancelled; else score [1][4] | *any* | score [5] | any |
+| Saturn 12th, Mars 10th, Venus 3rd, lagna lord 6th or 8th, Moon in the lagna (`lagna_faults`) | veto [1] | not used | not used | not used |
+| A weakened planet, or friendly lords, excuses a fault (`fault_exceptions`) | yes [1] | no | no | no |
+| Lagna and navamsa both in the avoided class (`lagna_sign`) | score [2][10] | veto | veto | veto |
+
+Sources: [1] Muhurta Chintamani, marriage chapter, verses 13, 44, 46-47, 55, 67, 73-74
+and 84-91 ([edition 1](https://archive.org/details/muhurta-chintamani-hindi),
+[edition 2](https://archive.org/details/UCCy_muhurta-chintamani-of-rama-daivajnya-with-commentary-by-pyarelal-mishra-chhannul)).
+[2] Drik Panchang, [rules](https://www.drikpanchang.com/shubh-dates/info/choosing-auspicious-marriage-date.html)
+and [rising signs](https://www.drikpanchang.com/shubh-dates/sanskara/marriage/vivaha-muhurat-dates.html).
+[3] Drik Panchang, [Venus](https://www.drikpanchang.com/planet/asta/shukra-asta-date-time.html)
+and [Jupiter](https://www.drikpanchang.com/planet/asta/guru-asta-date-time.html) set.
+[4] Future Samachar, [1](https://www.futuresamachar.com/hi/marriage-muhurata-1527) and
+[2](https://www.futuresamachar.com/hi/auspicious-muhurt-for-marriage-1197).
+[5] Raghunatha Iyer Vakya almanac 2023-24, printed pages 25, 78 and 79
+([Noolaham library](https://www.noolaham.org/wiki/index.php/சோபகிருது_வருஷ_வாக்கிய_பஞ்சாங்கம்_2023-2024)).
+[6] [nithramatrimony](https://nithramatrimony.net/horoscope/thirumana-suba-muhurtham-kurikka-therinthu-kolla-vendiyavai).
+[7] [mronlineastro](https://mronlineastro.com/weddingdatefixing2).
+[8] [Dinakaran](https://m.dinakaran.com/article/news-detail/545524).
+[9] Divaina, articles [103299](https://www.divaina.lk/nakatha/103299),
+[11107](https://www.divaina.lk/extras/11107) and [122101](https://www.divaina.lk/nakatha/122101).
+[10] B. V. Raman, [Muhurtha](https://archive.org/details/in.ernet.dli.2015.128092).
+[11] Brihat Samhita 103.8 ([translation](https://www.wisdomlib.org/hinduism/book/brihat-samhita/d/doc229367.html)).
+
+**Libra** is the one place where a publisher's rules page and its own yearly list
+disagree: [2] excludes it, and the list opens it once Chaturmas ends. The published
+rule is the default; `solar_months: north_open_libra` follows the list.
+
+**The star's own setting** (`combustion: rising_setting`). Venus or Jupiter is seen
+when it rises before the Sun, or sets after it, with the Sun far enough below the
+horizon: 6.3 degrees for Venus (5.5 while it closes on the Sun as an evening star),
+9.5 before sunrise and 7.7 after sunset for Jupiter. Between its last and first
+appearance it is set (Asta), at that venue. The values reproduce all twenty-nine
+published events found on the pages of [3], in seven cities. **The venue matters.**
+Far from the equator the star can stay lost for months: [3] has Venus set at Berlin
+from 17 April to 22 October 2027, and at New Delhi from 21 July to 9 September. A
+request that wants a fixed distance from the Sun instead asks for
+`combustion: narrow_orb` (6.5 degrees for Venus, 11 for Jupiter) or `orb`.
+
+`tests/goldens/vivaha_published_days.json` holds published wedding days of each
+tradition, with their sources. Each is offered by its profile, at a stated minute,
+or its rejecting rules are named, and a test holds both.
+
+`disputed_rules` lists the open points of the request's profile: the `rule`, its
+`disagreement` id and `selector`, the reading `in_force`, the `alternatives` and the
+`reason`. `selectors` names the reading in force under every id, never `profile`.
+
+Every point where the
 sources disagree is an explicit field of `variants`, named by its disagreement
 id in the response's `selectors`: `limb_reference` (D1, the tithi, nakshatra,
 yoga and karana at the instant or at sunrise, to the second and not to the minute
@@ -560,8 +634,11 @@ junction are always those of the instant), `rikta` (D2),
 `moderate_nakshatras` (D7), `combustion_buffer_days` (D8), `eclipse_vedha`
 (D9), `vishti` (D10), `guard_minutes` (D11), `panchaka` (D12), `allowed_hours`
 (D13), `house_rule` (D15), `janma_tara` (D16), `chandra_259` (D17),
-`dhanu_lagna` (D18), `lagna_list` (D19), `chaturmas_end` (D20, `north` only) and
-`durmuhurtam_saturday` (D21). D14 concerns only the printed Sinhala names of two
+`dhanu_lagna` (D18), `lagna_list` (D19), `chaturmas_end` (D20, `north` only),
+`durmuhurtam_saturday` (D21), `weekday_tithi` (D22), `day_windows` (D23),
+`combustion` (D24), `adhika_masa` (D25), `partner_bala` (D26), `tara_repeats` (D27),
+`malefics_in_8` (D28), `kartari` (D29), `lagna_faults` (D30), `fault_exceptions`
+(D31), `lagna_sign` (D32), `navamsa_rule` (D33) and `malefic_in_lagna` (D34). D14 concerns only the printed Sinhala names of two
 tithis and changes no verdict. Rules this scan does not apply are listed in every
 response's `rules_not_applied`. A venue and date with no sunrise-to-sunrise day
 is the 422 `muhurat_limb_error` of the other muhurat scans. So is a date whose
