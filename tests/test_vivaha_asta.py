@@ -167,8 +167,10 @@ def test_a_star_that_never_rises_or_sets_is_not_seen(monkeypatch):
     """It stays below the horizon, so the day is one of its Asta, not an error."""
     monkeypatch.setattr(utils, "sun_depression_at_horizon", lambda *a: None)
     monkeypatch.setattr(utils, "altitude", lambda *a: -1.0)
-    ctx = context(DELHI, "2026-01-05")
-    assert ctx.days_from_asta("Venus", date(2026, 1, 5), swe.julday(2026, 1, 5, 1.5)) == 0
+    ctx, sunrise = context(DELHI, "2026-01-05"), swe.julday(2026, 1, 5, 1.5)
+    assert ctx.days_from_asta("Venus", date(2026, 1, 5), sunrise) == 0
+    assert not ctx.stays_up("Venus", sunrise)
+    assert not ctx._star_seen("Venus", noon_of(DELHI, "2026-01-05"), True)
 
 
 @pytest.mark.parametrize("sun, seen", [(-5.4, False), (-6.4, True)])
@@ -244,6 +246,12 @@ def test_a_search_offers_its_open_dates_beside_a_day_without_a_rising():
 def test_a_body_that_never_crosses_the_horizon_is_none():
     jd = swe.julday(2026, 6, 21, 12.0)
     assert utils.sun_depression_at_horizon(jd, "Sun", 80.0, 20.0, True) is None
+
+
+def test_a_search_that_fails_is_not_read_as_never_rising(monkeypatch):
+    monkeypatch.setattr(swe, "rise_trans", lambda *a: (-1, (0.0,) * 10))
+    with pytest.raises(swe.Error):
+        utils.sun_depression_at_horizon(swe.julday(2026, 6, 21, 12.0), "Venus", 28.6, 77.2, True)
 
 
 def test_the_sun_stands_on_its_own_horizon():
