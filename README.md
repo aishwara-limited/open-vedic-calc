@@ -474,10 +474,21 @@ profile's allowed clock hours on each of the venue's civil dates
 - Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam;
 - Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
 - the forbidden solar months of the profile, 12 hours either side of a
-  sankranti, an Adhika month, and an eclipse visible at the venue;
-- for the `north` profile, Chaturmas: from Ashadha Shukla Ekadashi
-  (Devshayani) up to Kartika Shukla Ekadashi (Prabodhini), read from the amanta
-  lunar month of the instant (Pitru paksha lies inside it);
+  sankranti, and an Adhika month, read at the instant (it begins and ends at a
+  new moon, whatever the hour);
+- every venue date that the visible phase of an eclipse touches. The phase runs
+  from the first contact to the last while the Moon or the Sun is up at the
+  venue (for the Moon, the penumbral contacts), so an eclipse that crosses
+  midnight vetoes both dates, not only the date of its maximum;
+- for the `north` profile, Chaturmas: from the instant Ashadha Shukla Ekadashi
+  (Devshayani) begins until Kartika's bright fortnight opens the season again,
+  read from the amanta lunar month of the instant (Pitru paksha lies inside it).
+  The sources differ on where it ends, so `chaturmas_end` (D20) selects the
+  reading: `dwadashi_sunrise` (default, the strictest) opens at the first sunrise
+  at which Dwadashi, the day of Tulsi vivah, has begun; `ekadashi_sunrise` at the
+  first sunrise at which Ekadashi (Prabodhini) has; `ekadashi_instant` at the
+  instant Ekadashi begins, which can be the afternoon of a day still named
+  Dashami;
 - the lagna: a rasi lagna and navamsa that are BOTH in the avoided class
   (Aries, Leo, Scorpio, Capricorn, Aquarius; Gemini, Virgo and Libra are best),
   the water-to-fire lagna gandanta, a malefic in the lagna, 7th or 8th, Venus in
@@ -486,11 +497,18 @@ profile's allowed clock hours on each of the venue's civil dates
 - for **each** partner: a Vipat, Pratyak or Naidhana tara, and the Moon in the
   4th, 8th or 12th from the natal Moon.
 
-Every veto, whatever its rule, is widened by the guard band (`guard_minutes`,
-2 by default): a minute within that many minutes of a vetoed minute is vetoed
-under the same rule, marked `D11`. The band crosses sunrise (a minute of the
-previous vaara is vetoed by a window that opens at the next sunrise), civil
-midnight and the edge of the allowed hours.
+A minute is served whole, so it must be clear of every veto from the second it
+opens to the second it closes: a veto that begins or ends inside the minute
+vetoes it, under its own rule. Every veto, whatever its rule, is then widened by
+the guard band (`guard_minutes`, 2 by default): a minute that comes within that
+many minutes of a vetoed instant is vetoed under the same rule, marked `D11`. The
+band is counted in real time, not on the clock face. It crosses sunrise (a minute
+of the previous vaara is vetoed by a window that opens at the next sunrise),
+civil midnight, the edge of the allowed hours and a change of the venue's clock
+(the instants before the change are not offered, and still guard the ones after
+it). `guard_minutes: 0` is allowed and means no margin beyond the rule: a served
+minute can touch a veto and never overlaps one. The one resolution limit is a
+veto shorter than a minute that lies wholly inside one minute.
 
 `step_seconds` (default 60) is a sampling step, not a resolution: around every
 sample that clears the panchanga, the scan evaluates each minute out to the
@@ -501,10 +519,17 @@ lies wholly between two samples; it never serves a vetoed minute.
 An instant that clears every veto is scored from 50 by the bonuses and
 penalties of the rule set (weekday, paksha, star tier, tara and chandra bala,
 lagna class, Vargottama, benefic placements, panchaka-rahita, Abhijit, the
-profile's time preference). Consecutive clean minutes sharing a rasi lagna form
-a window; its core is the longest run of a best-class navamsa. Bands:
-Excellent (80+, no penalty larger than 5), Good (65+), Fair (50+); below 50 is
-not offered. The response holds the top three dates, at most two windows each,
+profile's time preference). Consecutive clean minutes that each score 50 or more
+and share a rasi lagna form a window; its core is the longest run of a best-class
+navamsa. Bands: Excellent (80+, no penalty larger than 5), Good (65+), Fair
+(50+); a minute below 50 is not offered, so it ends the window it would have
+belonged to. `band`, `core_score` and `adjustments` are those of the core's
+midpoint, and `min_score` is the lowest score of any minute in the window. The
+stated lagna is read at the start of each minute, and a lagna change is not a
+veto and carries no guard, so the sign can turn within the last minute of a
+window. A window belongs to one venue date: one that reaches midnight ends at
+`24:00`, and what follows it is a window of the next date. The response holds the
+top three dates, at most two windows each,
 at least 60 minutes apart, ranked by band, core score, a core of 12 minutes or
 more, Shukla paksha (tamil profile) and then the earlier date and time. A date
 with no window whose panchanga passes at some minute, and whose every such
@@ -520,8 +545,9 @@ at sunrise), `rikta` (D2), `solar_months` (D3), `purnima` (D4), `tuesday` (D5),
 `ashtami_navami` (D6), `moderate_nakshatras` (D7), `combustion_buffer_days`
 (D8), `eclipse_vedha` (D9), `vishti` (D10), `guard_minutes` (D11), `panchaka`
 (D12), `allowed_hours` (D13), `house_rule` (D15), `janma_tara` (D16),
-`chandra_259` (D17), `dhanu_lagna` (D18) and `lagna_list` (D19). D14 concerns
-only the printed Sinhala names of two tithis and changes no verdict. Rules
+`chandra_259` (D17), `dhanu_lagna` (D18), `lagna_list` (D19) and
+`chaturmas_end` (D20, `north` only). D14 concerns only the printed Sinhala names
+of two tithis and changes no verdict. Rules
 this scan does not apply are listed in every response's `rules_not_applied`.
 A polar venue is the 422 `muhurat_limb_error` of the other muhurat scans.
 

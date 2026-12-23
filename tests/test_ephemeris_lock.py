@@ -137,12 +137,12 @@ def test_every_c_library_entry_point_is_serialized():
         # The birth weekday's sunrise read behind the star-matching routes.
         porondam.birth_weekday,
         # The wedding (vivaha) muhurta's own reads at one instant: the Sun and
-        # Moon, Venus/Jupiter combustion, the sankranti window, and the
-        # venue-visible eclipse flag of a neighbouring date.
+        # Moon, Venus/Jupiter combustion, the sankranti window, and the lunar
+        # month of the instant.
         vivaha._sun_moon,
         vivaha.combustion,
         vivaha.sankranti_within_12h,
-        vivaha._eclipse_on,
+        vivaha.lunar_month_at,
     ]
     for fn in entry_points:
         assert getattr(fn, "_holds_ephemeris_lock", False), (

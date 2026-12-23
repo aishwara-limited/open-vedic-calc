@@ -44,9 +44,11 @@ def near(hhmm, expected, tol=3):
 
 
 def first_minute(date_str, start, end, predicate, venue=COLOMBO, **opts):
-    """The first minute in [start, end) at which predicate(verdict) holds."""
+    """The first minute in [start, end) at which predicate(verdict) holds. The
+    specification's boundary minutes are the RULES' own edges, so they are read
+    with no guard band."""
     for m in range(mins(start), mins(end)):
-        v = at(date_str, f"{m // 60:02d}:{m % 60:02d}", venue, **opts)
+        v = at(date_str, f"{m // 60:02d}:{m % 60:02d}", venue, guard_minutes=0, **opts)
         if predicate(v):
             return f"{m // 60:02d}:{m % 60:02d}"
     raise AssertionError(f"predicate never held on {date_str} {start}-{end}")

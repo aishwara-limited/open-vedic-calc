@@ -1432,7 +1432,8 @@ class VivahaVariants(RefusesConventionsSelector):
         "all", description="D10: veto all Vishti, or only Bhadra on earth")
     guard_minutes: int = Field(
         2, ge=0, le=10,
-        description="D11: minutes either side of every veto that it also vetoes")
+        description=("D11: minutes of real time either side of every veto that it also "
+                     "vetoes. With 0 a served minute may touch a veto, never overlap one"))
     panchaka: Literal["profile", "veto_mrityu_roga", "penalty", "off"] = Field(
         "profile", description="D12: panchaka-rahita weighting")
     allowed_hours: VivahaHours | None = Field(
@@ -1446,6 +1447,11 @@ class VivahaVariants(RefusesConventionsSelector):
         "whole", description="D18: Sagittarius lagna class")
     lagna_list: Literal["standard", "alternate"] = Field(
         "standard", description="D19: which best-lagna list applies")
+    chaturmas_end: Literal["dwadashi_sunrise", "ekadashi_sunrise", "ekadashi_instant"] = Field(
+        "dwadashi_sunrise",
+        description=("D20 (north profile): Chaturmas ends at the first sunrise in Kartika "
+                     "Shukla Dwadashi or later, at the first in Ekadashi or later, or at "
+                     "the instant Ekadashi begins"))
 
 
 class VivahaMuhurtaRequest(RefusesConventionsSelector):
@@ -1474,8 +1480,9 @@ class VivahaAdjustment(BaseModel):
 
 
 class VivahaWindow(BaseModel):
-    """Consecutive clean minutes sharing one rasi lagna. Times are venue clock
-    HH:MM; ``end`` and ``core_end`` are exclusive."""
+    """Consecutive clean minutes of one venue date sharing one rasi lagna, none
+    scoring below 50. Times are venue clock HH:MM; ``end`` and ``core_end`` are
+    exclusive, and ``24:00`` when the window reaches the end of the date."""
     date: str
     start: str
     end: str

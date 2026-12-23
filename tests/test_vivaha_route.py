@@ -46,6 +46,30 @@ def test_variants_reach_the_engine():
     assert r.json()["selectors"]["D15"] == "strict"
 
 
+def test_the_end_of_chaturmas_is_a_variant_of_the_wire():
+    north = {"profile": "north", "start_date": "2026-11-21", "end_date": "2026-11-21",
+             "partners": [
+                 {"role": "bride", "birth_nakshatra": "Pushya", "moon_sign": "Cancer"},
+                 {"role": "groom", "birth_nakshatra": "Revati", "moon_sign": "Pisces"}]}
+    strict = post(**north, variants={"solar_months": "tamil"})
+    assert strict.status_code == 200, strict.text
+    assert strict.json()["windows"] == []
+    assert strict.json()["selectors"]["D20"] == "dwadashi_sunrise"
+    loose = post(**north, variants={"solar_months": "tamil", "chaturmas_end": "ekadashi_sunrise"})
+    assert [w["lagna"] for w in loose.json()["windows"]] == ["Gemini"]
+    assert post(variants={"chaturmas_end": "tulsi"}).status_code == 422
+
+
+def test_a_window_to_the_end_of_the_date_is_served_as_24_00():
+    r = post(start_date="2028-02-27", end_date="2028-02-27", profile="tamil",
+             variants={"allowed_hours": {"start": "20:00", "end": "24:00"}},
+             partners=[
+                 {"role": "bride", "birth_nakshatra": "Pushya", "moon_sign": "Cancer"},
+                 {"role": "groom", "birth_nakshatra": "Revati", "moon_sign": "Pisces"}])
+    [w] = r.json()["windows"]
+    assert (w["end"], w["core_end"]) == ("24:00", "24:00")
+
+
 def test_allowed_hours_variant():
     r = post(variants={"allowed_hours": {"start": "04:30", "end": "12:00"}})
     assert r.status_code == 200, r.text

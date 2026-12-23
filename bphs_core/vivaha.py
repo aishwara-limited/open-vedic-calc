@@ -15,16 +15,18 @@ them as VETOES, for both partners at once, at one venue:
 * Vyatipata, Vaidhriti and the five yogas named as prohibited;
 * Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam;
 * Venus or Jupiter combust;
-* the solar-month gate, the sankranti, Adhika masa, a visible eclipse and, for
-  the north, Chaturmas;
+* the solar-month gate, the sankranti, Adhika masa, every date the visible phase
+  of an eclipse touches and, for the north, Chaturmas;
 * lagna suitability: the sign class of the rasi lagna AND its navamsa, the
   lagna gandanta, the house conditions of the event chart, and the ashtama
   lagna of either partner;
 * the couple's tara bala and chandra bala, for each partner separately.
 
-Every veto, whatever its rule, is widened by the guard band (D11): a minute
-within ``guard_minutes`` of a vetoed minute is vetoed too, under the same rule,
-across sunrise and across the edge of the allowed hours alike.
+A minute is served whole, so it must be clean at the instant that opens it and
+at the instant that closes it. Every veto, whatever its rule, is then widened by
+the guard band (D11): a minute that opens or closes within ``guard_minutes`` of
+a vetoed instant is vetoed too, under the same rule, across sunrise, civil
+midnight, a clock change and the edge of the allowed hours alike.
 
 Every rule is a row of data, and every point where the sources disagree is a
 named selector on :class:`VivahaOptions` whose default is the documented
@@ -36,8 +38,8 @@ was not made.
 Determinism: every limb is a pure function of the Julian Day and the venue,
 read through the engine's own boundaries (``utils.graha_sidereal_longitude``,
 ``lagna_shuddhi.compute_lagna_at_jd``, ``muhurat.panchanga_from_longitudes``,
-the day frame of ``lagna_shuddhi._ScanDays``), and every ordering carries an
-explicit total tie-break.
+``eclipses.visible_between``, the day frame of ``lagna_shuddhi._ScanDays``), and
+every ordering carries an explicit total tie-break.
 
 Fail closed: a limb that cannot be computed raises (``MuhurtaLimbError`` from
 the day frame -- a polar day, for one -- or the ephemeris error itself); it
@@ -45,13 +47,15 @@ never resolves to a pass.
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
 
+import swisseph as swe
 from jhora.panchanga import drik
 
-from . import event_clock, muhurat, panchaka, utils
+from . import eclipses, event_clock, muhurat, panchaka, utils
 from . import lagna_shuddhi as ls
 
 Profile = Literal["sinhala", "tamil", "north"]
@@ -139,6 +143,14 @@ _PREFERRED_HOURS = {"tamil": (270, 720), "sinhala": (360, 720)}
 MASA_NAMES = ("Chaitra", "Vaishakha", "Jyeshtha", "Ashadha", "Shravana", "Bhadrapada",
               "Ashvin", "Kartika", "Margashirsha", "Pausha", "Magha", "Phalguna")
 _ASHADHA, _KARTIKA = 4, 8
+# Where Chaturmas ends (D20): the first tithi of Kartika whose presence AT
+# SUNRISE opens the vaara (a later one does too); None reads the instant instead.
+_CHATURMAS_END_AT_SUNRISE = {
+    "dwadashi_sunrise": 12, "ekadashi_sunrise": 11, "ekadashi_instant": None,
+}
+
+# The days either side of an eclipse date that carry its vedha (D9).
+_ECLIPSE_VEDHA_DAYS = 3
 
 _GHATI_DAYS = 1.0 / 60.0          # one ghati, 24 minutes
 _NAK_SPAN = 360.0 / 27.0
@@ -167,7 +179,7 @@ DISAGREEMENT_SELECTORS = {
     "D8": "combustion_buffer_days", "D9": "eclipse_vedha", "D10": "vishti",
     "D11": "guard_minutes", "D12": "panchaka", "D13": "allowed_hours",
     "D15": "house_rule", "D16": "janma_tara", "D17": "chandra_259",
-    "D18": "dhanu_lagna", "D19": "lagna_list",
+    "D18": "dhanu_lagna", "D19": "lagna_list", "D20": "chaturmas_end",
 }
 
 
@@ -231,6 +243,9 @@ class VivahaOptions:
     chandra_259: Literal["paksha", "neutral"] = "paksha"                        # D17
     dhanu_lagna: Literal["whole", "first_half"] = "whole"                       # D18
     lagna_list: Literal["standard", "alternate"] = "standard"                   # D19
+    chaturmas_end: Literal[
+        "dwadashi_sunrise", "ekadashi_sunrise", "ekadashi_instant",
+    ] = "dwadashi_sunrise"                                                      # D20
 
     def __post_init__(self) -> None:
         if self.profile not in _ALLOWED_HOURS:
@@ -239,6 +254,8 @@ class VivahaOptions:
             raise ValueError("combustion_buffer_days must be 0..15")
         if not 0 <= self.guard_minutes <= 10:
             raise ValueError("guard_minutes must be 0..10")
+        if self.chaturmas_end not in _CHATURMAS_END_AT_SUNRISE:
+            raise ValueError(f"unknown chaturmas_end {self.chaturmas_end!r}")
         if self.allowed_hours is not None:
             s, e = self.allowed_hours
             if not 0 <= s < e <= 1440:
@@ -334,15 +351,30 @@ def chandra_house(event_moon_sign: str, natal_moon_sign: str) -> int:
     return (utils.SIGNS.index(event_moon_sign) - utils.SIGNS.index(natal_moon_sign)) % 12 + 1
 
 
-def in_chaturmas(masa: int, tithi_index: int) -> bool:
-    """Chaturmas: from Ashadha Shukla Ekadashi (Devshayani) up to Kartika Shukla
-    Ekadashi (Prabodhini), which opens the wedding season again. *masa* is the
-    amanta month (1 Chaitra .. 12 Phalguna), *tithi_index* 1-30 within it.
-    Pitru paksha (Bhadrapada's dark fortnight) lies wholly inside it."""
+def in_chaturmas(masa: int, tithi_index: int, sunrise_tithi: int,
+                 end: str = "dwadashi_sunrise") -> bool:
+    """Chaturmas: from the instant Ashadha Shukla Ekadashi (Devshayani) begins
+    until the bright fortnight of Kartika opens the wedding season again. *masa*
+    is the amanta month (1 Chaitra .. 12 Phalguna), *tithi_index* 1-30 within it
+    at the instant, *sunrise_tithi* the tithi at the sunrise that opened the
+    instant's vaara. Pitru paksha (Bhadrapada's dark fortnight) lies inside it.
+
+    The START has one reading, the strictest: Ekadashi's own first instant,
+    which no sunrise convention precedes. The sources differ on the END (D20),
+    and the three readings open in this order, each strictly inside the last:
+
+    * ``ekadashi_instant``: the instant Kartika Shukla Ekadashi begins, which
+      can be the evening of a day still named Dashami;
+    * ``ekadashi_sunrise``: the first sunrise in Ekadashi (Prabodhini) or later;
+    * ``dwadashi_sunrise`` (default, the strictest): the first sunrise in
+      Dwadashi (the day of Tulsi vivah) or later, so a Dwadashi that no sunrise
+      sees opens the season at the next one.
+    """
     if masa == _ASHADHA:
         return tithi_index >= 11
     if masa == _KARTIKA:
-        return tithi_index <= 10
+        opens_at = _CHATURMAS_END_AT_SUNRISE[end]
+        return tithi_index <= 10 or (opens_at is not None and sunrise_tithi < opens_at)
     return _ASHADHA < masa < _KARTIKA
 
 
@@ -401,24 +433,56 @@ def sankranti_within_12h(jd: float) -> bool:
 
 
 @utils.serialized_ephemeris
-def lunar_month_at(jd: float, venue: Venue, clock: event_clock.EventClock, civil: date) -> int:
-    """The amanta lunar month (1 Chaitra .. 12 Phalguna) containing the UT
-    instant *jd* at the venue. Raises ``MuhurtaLimbError`` when it cannot be
-    computed: an unknown month is never read as one outside Chaturmas."""
+def lunar_month_at(jd: float, venue: Venue, clock: event_clock.EventClock,
+                   civil: date) -> tuple[int, bool]:
+    """The amanta lunar month containing the UT instant *jd* at the venue, as
+    (1 Chaitra .. 12 Phalguna, whether it is an Adhika month). Raises
+    ``MuhurtaLimbError`` when it cannot be computed: an unknown month is never
+    read as a regular one, nor as one outside Chaturmas."""
     offset = clock.offset_for(civil)
     place = utils.make_place("venue", venue.lat, venue.lon, offset)
     with muhurat._require("lunar_month", civil, "vivaha_lunar_month_failed",
-                          "the lunar month (Chaturmas) could not be computed"):
-        masa = int(drik.lunar_month(jd + offset / 24.0, place)[0])   # pyjhora: local jd
+                          "the lunar month (Adhika masa, Chaturmas) could not be computed"):
+        number, adhika = drik.lunar_month(jd + offset / 24.0, place)[:2]   # pyjhora: local jd
+        masa = int(number)
         if not 0 <= masa <= 12:
             raise ValueError(f"lunar month {masa} out of range")
-    return masa or 12
+        if adhika not in (True, False):
+            raise ValueError(f"the Adhika flag is unanswered ({adhika!r})")
+    return masa or 12, bool(adhika)
 
 
-@utils.serialized_ephemeris
-def _eclipse_on(d: date, venue: Venue, clock: event_clock.EventClock) -> bool:
-    place = utils.make_place("venue", venue.lat, venue.lon, clock.offset_for(d))
-    return muhurat._is_eclipse_day(d, place)
+def _utc_of(jd: float) -> datetime:
+    """The naive UTC datetime of a UT Julian Day, to the second."""
+    y, m, d, hours = swe.revjul(jd)
+    return datetime(y, m, d) + timedelta(seconds=round(hours * 3600.0))
+
+
+def eclipse_dates(venue: Venue, clock: event_clock.EventClock, first: date,
+                  last: date) -> dict[date, str]:
+    """Every venue date from *first* to *last* on which some part of an eclipse
+    is visible there -> what it is, for the record.
+
+    The visible phase runs from the first contact to the last while the body is
+    up (``eclipses.VisibleEclipse``). It is an interval of hours, so it can cross
+    civil midnight: EVERY date it touches is an eclipse date, not only the one
+    that holds the maximum. The contacts are read on the venue's own clock, so
+    the dates are right across a clock change too."""
+    place = utils.make_place("venue", venue.lat, venue.lon, 0.0)     # searched in UT
+    # UT days that cover the venue dates whatever the offset (-12 h .. +14 h).
+    jd_lo = swe.julday(first.year, first.month, first.day, 0.0) - 1.0
+    jd_hi = swe.julday(last.year, last.month, last.day, 0.0) + 2.0
+    with muhurat._require("eclipse", first, "vivaha_eclipse_failed",
+                          "the visible eclipses of the venue could not be computed"):
+        spans = eclipses.visible_between(jd_lo, jd_hi, place)
+    out: dict[date, str] = {}
+    for e in spans:
+        begin, end = clock.local(_utc_of(e.first)), clock.local(_utc_of(e.last))
+        d = max(begin.date(), first)
+        while d <= min(end.date(), last):
+            out[d] = f"{e.kind} eclipse visible {begin:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M}"
+            d += timedelta(days=1)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -426,47 +490,81 @@ def _eclipse_on(d: date, venue: Venue, clock: event_clock.EventClock) -> bool:
 # ---------------------------------------------------------------------------
 
 class _Context:
-    """Venue, couple, options and the per-date caches of one run."""
+    """Venue, couple, options and the per-date caches of one run. *exhaustive*
+    names every veto of an instant instead of stopping at the first that settles
+    it: a scan needs only the verdict, a single minute is asked for its reasons."""
 
     def __init__(self, venue: Venue, partners: tuple[Partner, ...],
-                 opts: VivahaOptions, first: date, last: date) -> None:
+                 opts: VivahaOptions, first: date, last: date, *,
+                 exhaustive: bool = False) -> None:
         if len(partners) != 2:
             raise ValueError("a wedding muhurta takes exactly two partners")
         self.venue, self.partners, self.opts = venue, tuple(partners), opts
         self.clock = event_clock.make_clock(venue.tz_offset, venue.tz_name)
         self.days = ls._ScanDays("venue", venue.lat, venue.lon, self.clock,
                                  first, last, None, None)
-        self._eclipse: dict[date, bool] = {}
-        self._masa: dict[tuple[date, int], int] = {}
-        self._base: dict[tuple[date, int], Verdict | None] = {}
+        self._span = (first, last)
+        self._exhaustive = exhaustive
+        self._masa: dict[tuple[date, int], tuple[int, bool]] = {}
+        self._sunrise_tithi: dict[date, int] = {}
+        self._base: dict[tuple[date, int], Verdict] = {}
 
-    def eclipse_on(self, d: date) -> bool:
-        if d not in self._eclipse:
-            self._eclipse[d] = _eclipse_on(d, self.venue, self.clock)
-        return self._eclipse[d]
+    @functools.cached_property
+    def eclipse_dates(self) -> dict[date, str]:
+        """The eclipse dates an instant of this run can be read against: its own
+        date (the guard reaches one date beyond the run) and the vedha dates."""
+        reach = timedelta(days=_ECLIPSE_VEDHA_DAYS + 1)
+        return eclipse_dates(self.venue, self.clock, self._span[0] - reach,
+                             self._span[1] + reach)
 
-    def masa(self, vedic_day: date, tithi_index: int, jd: float, civil: date) -> int:
-        """The lunar month of an instant of *vedic_day* with this tithi. One
-        vaara never holds the same tithi number in two lunations, so the month
-        is computed once per (vaara, tithi) and at an instant that has it."""
+    def masa(self, vedic_day: date, tithi_index: int, jd: float,
+             civil: date) -> tuple[int, bool]:
+        """The lunar month of an instant of *vedic_day* with this tithi, and
+        whether it is Adhika. One vaara never holds the same tithi number in two
+        lunations, so the month is computed once per (vaara, tithi) and at an
+        instant that has it."""
         key = (vedic_day, tithi_index)
         if key not in self._masa:
             self._masa[key] = lunar_month_at(jd, self.venue, self.clock, civil)
         return self._masa[key]
 
+    def sunrise_tithi(self, vedic_day: date, sunrise_hhmm: str) -> int:
+        """The tithi prevailing at the sunrise that opens *vedic_day*."""
+        if vedic_day not in self._sunrise_tithi:
+            self._sunrise_tithi[vedic_day] = _tithi_at(
+                self.jd(vedic_day, ls._hhmm_to_mins(sunrise_hhmm)))
+        return self._sunrise_tithi[vedic_day]
+
+    # An instant is addressed as (its civil date on the venue clock, minutes
+    # past that date's midnight ON THAT DATE'S OFFSET, the one in force at its
+    # noon). For every wall time the clock can stand behind, that is the wall
+    # time itself. On a clock-change date the instants before the change carry
+    # another offset: they are real, they are addressed by the same pair, and
+    # only their wall time differs from it.
+
     def jd(self, civil: date, minute: int) -> float:
         return ls._jd_for_local(civil.isoformat(), minute, self.clock.offset_for(civil))
 
-    def base(self, civil: date, minute: int) -> Verdict | None:
-        """The unguarded verdict of a civil minute (cached), the minute carried
-        across midnight onto the neighbouring date; None for a wall time the
-        clock cannot stand behind."""
-        days, minute = divmod(minute, 1440)
-        civil = civil + timedelta(days=days)
+    def _utc(self, civil: date, minute: int) -> datetime:
+        return (datetime(civil.year, civil.month, civil.day) + timedelta(minutes=minute)
+                - timedelta(hours=self.clock.offset_for(civil)))
+
+    def wall(self, civil: date, minute: int) -> str:
+        return f"{self.clock.local(self._utc(civil, minute)):%Y-%m-%d %H:%M}"
+
+    def after(self, civil: date, minute: int, k: int) -> tuple[date, int]:
+        """The address of the instant *k* minutes of REAL time after an instant
+        (before it when *k* is negative), on whichever date it falls."""
+        utc = self._utc(civil, minute) + timedelta(minutes=k)
+        day = self.clock.local(utc).date()
+        return day, round((utc - self._utc(day, 0)) / timedelta(minutes=1))
+
+    def base(self, civil: date, minute: int) -> Verdict:
+        """The unguarded verdict of one instant (cached). It answers for every
+        real instant; which of them a scan may OFFER is ``clock.usable``."""
         key = (civil, minute)
         if key not in self._base:
-            self._base[key] = (evaluate(self, civil, minute, exhaustive=False)
-                               if self.clock.usable(civil, minute) else None)
+            self._base[key] = evaluate(self, civil, minute, exhaustive=self._exhaustive)
         return self._base[key]
 
     def forget_before(self, civil: date) -> None:
@@ -475,39 +573,51 @@ class _Context:
 
 
 def _in_window(m: int, w: dict) -> bool:
-    """*m* inside a served [start, end) window (the guard band is applied to
-    every veto alike, by :func:`_guard`)."""
-    return ls._hhmm_to_mins(w["start"]) <= m < ls._hhmm_to_mins(w["end"])
+    """True when the instant *m*:00 lies inside a day-frame window. The frame
+    TRUNCATES both edges to the minute, so the true start lies within the minute
+    ``start`` names and the true end within the one ``end`` names: the instant
+    ``start``:00 is not inside yet, and the instant ``end``:00 still is."""
+    return ls._hhmm_to_mins(w["start"]) < m <= ls._hhmm_to_mins(w["end"])
 
 
 def _guard(ctx: _Context, civil: date, minute: int, v: Verdict) -> Verdict:
-    """*v* with the guard band (D11): every veto within ``guard_minutes`` of this
-    minute, on either side, vetoes it too, under the neighbour's own rule and
-    lagna family. Neighbours are read on the venue clock, so the band crosses
-    sunrise (into the other vaara's frame), civil midnight and the edge of the
-    allowed hours. The guard is applied to a vetoed minute as well, so every
-    rule that reaches a minute is named on it; the cached verdicts are never
-    modified."""
+    """The verdict of the whole MINUTE that opens at the instant of *v*.
+
+    A minute is served whole, so the instant that closes it (one minute on) is
+    part of it: a rule that vetoes there began inside the minute and vetoes it
+    outright, whatever the guard band. The band (D11) then reaches
+    ``guard_minutes`` beyond each of the two ends, so a served minute is at least
+    that far, in real time, from every vetoed instant; with ``guard_minutes=0`` a
+    served minute may touch a veto and never overlaps one. (A veto shorter than a
+    minute, lying wholly between two whole minutes, is below this resolution.)
+
+    Neighbours are the instants k minutes of REAL time away (``_Context.after``),
+    read under their own rule and lagna family, so the band crosses sunrise (into
+    the other vaara's frame), civil midnight, a clock change and the edge of the
+    allowed hours. The guard is applied to a vetoed minute as well, so every rule
+    that reaches a minute is named on it; the cached verdicts are never modified."""
     g = ctx.opts.guard_minutes
-    if not g:
-        return v
     out = Verdict(v.instant, list(v.vetoes), list(v.adjustments), dict(v.limbs))
     seen = {x["rule"] for x in v.vetoes}
-    for k in range(1, g + 1):
-        for sign in (-1, 1):
-            n = ctx.base(civil, minute + sign * k)
-            if n is None:
+    # Nearest first, and the closing instant before any other.
+    for k in sorted((k for k in range(-g, g + 2) if k), key=lambda k: (abs(k), -k)):
+        n = ctx.base(*ctx.after(civil, minute, k))
+        for x in n.vetoes:
+            if x["rule"] in seen:
                 continue
-            for x in n.vetoes:
-                if x["rule"] not in seen:
-                    seen.add(x["rule"])
-                    out.veto(x["rule"], f"guard band: {k} min from {x['rule']} at {n.instant}",
-                             lagna=x["lagna"], disagreement="D11")
+            seen.add(x["rule"])
+            if k == 1:
+                out.veto(x["rule"], f"{x['detail']} (from within this minute)",
+                         lagna=x["lagna"], disagreement=x["disagreement"])
+            else:
+                out.veto(x["rule"], f"guard band ({g} min): {x['rule']} at {n.instant}",
+                         lagna=x["lagna"], disagreement="D11")
     return out
 
 
 def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True) -> Verdict:
-    """Evaluate one civil instant (date and minute of day on the venue clock).
+    """Evaluate one instant at the venue, addressed as ``_Context`` does: the
+    civil date and the minute of day of any wall time the clock can stand behind.
 
     With ``exhaustive=False`` evaluation stops at the first veto that is not a
     lagna-family veto (a scan needs nothing more from a vetoed minute). The
@@ -517,7 +627,7 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     o = ctx.opts
     view, vmins = ctx.days.locate(civil.isoformat(), minute)
     jd = ctx.jd(civil, minute)
-    v = Verdict(f"{civil.isoformat()} {ls._mins_to_hhmm(minute)}")
+    v = Verdict(ctx.wall(civil, minute))
 
     def stop() -> bool:
         return not exhaustive and v.vetoed
@@ -537,7 +647,8 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # Day-frame windows (the guard band widens them later, as every veto).
+    # Day-frame windows (the minute and its guard band are read later, as for
+    # every veto).
     for rule, prefix in _TIME_VETOES:
         hit = next((w for w in view.get("inauspicious_periods", [])
                     if prefix in (w.get("label") or "") and _in_window(vmins, w)), None)
@@ -546,16 +657,15 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # Day flags. None would mean "could not be answered": a veto (fail closed).
-    if view.get("is_adhik_maasa") in (True, None):
-        v.veto("adhika_masa", "Adhika (intercalary) lunar month")
-    if view.get("is_eclipse_day") in (True, None):
-        v.veto("eclipse", "eclipse visible at the venue on this date")
+    # Every date the visible phase of an eclipse touches, and its vedha.
+    if civil in ctx.eclipse_dates:
+        v.veto("eclipse", ctx.eclipse_dates[civil])
     if stop():
         return v
     if o.eclipse_vedha != "off":                                       # D9
-        hit_day = next((d for d in (civil + timedelta(days=k) for k in (-3, -2, -1, 1, 2, 3))
-                        if ctx.eclipse_on(d)), None)
+        near = (civil + timedelta(days=k)
+                for k in range(-_ECLIPSE_VEDHA_DAYS, _ECLIPSE_VEDHA_DAYS + 1) if k)
+        hit_day = next((d for d in near if d in ctx.eclipse_dates), None)
         if hit_day is not None:
             if o.eclipse_vedha == "veto":
                 v.veto("eclipse_vedha", f"eclipse on {hit_day}", disagreement="D9")
@@ -627,14 +737,19 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # Chaturmas (north): the lunar month of the same instant as the tithi.
-    if o.profile == "north":
-        masa = ctx.masa(vedic_day, t, ref_jd, ref_civil)
-        v.limbs["lunar_month"] = MASA_NAMES[masa - 1]
-        if in_chaturmas(masa, t):
-            v.veto("chaturmas", f"Chaturmas: {MASA_NAMES[masa - 1]} {limbs.tithi}")
-        if stop():
-            return v
+    # The lunar month of the same instant as the tithi: Adhika masa for every
+    # profile, Chaturmas (D20) for the north.
+    masa, adhika = ctx.masa(vedic_day, t, ref_jd, ref_civil)
+    v.limbs["lunar_month"] = MASA_NAMES[masa - 1]
+    if adhika:
+        v.veto("adhika_masa", f"Adhika (intercalary) {MASA_NAMES[masa - 1]}")
+    if (o.profile == "north"
+            and in_chaturmas(masa, t, ctx.sunrise_tithi(vedic_day, view["sunrise"]),
+                             o.chaturmas_end)):
+        v.veto("chaturmas", f"Chaturmas: {MASA_NAMES[masa - 1]} {limbs.tithi}",
+               disagreement="D20" if masa == _KARTIKA and t > 10 else None)
+    if stop():
+        return v
 
     # Nakshatra (D7).
     if star in WEDDING_STARS:
@@ -821,10 +936,17 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
 # ---------------------------------------------------------------------------
 
 def _windows_for_day(samples: list[tuple[int, Verdict]], step: int) -> list[dict]:
-    """Merge consecutive clean minutes that share a rasi lagna into windows."""
+    """Merge consecutive offered minutes that share a rasi lagna into windows.
+
+    A minute is offered when it is clean AND scores 50 or more (``band()`` is not
+    None), so no window holds a minute below 50. The band and the core score are
+    those of the core's midpoint; ``min_score`` is the lowest in the window. A
+    lagna change is not a veto and carries no guard: the lagna named is the one
+    at each minute's opening instant, so the sign can turn within the last
+    minute of a window. A run that reaches the end of the date ends at 24:00."""
     runs: list[list[tuple[int, Verdict]]] = []
     for m, vd in samples:
-        if vd.vetoed:
+        if vd.band() is None:
             continue
         if (runs and runs[-1][-1][0] + step == m
                 and runs[-1][-1][1].limbs["lagna"] == vd.limbs["lagna"]):
@@ -835,20 +957,17 @@ def _windows_for_day(samples: list[tuple[int, Verdict]], step: int) -> list[dict
     for run in runs:
         core = _core_of(run)
         mid_m, mid_v = core[(len(core) - 1) // 2]
-        band = mid_v.band()
-        if band is None:
-            continue
         out.append({
             "start": ls._mins_to_hhmm(run[0][0]),
-            "end": ls._mins_to_hhmm(run[-1][0] + step),
+            "end": ls._ext_hhmm(run[-1][0] + step),
             "core_start": ls._mins_to_hhmm(core[0][0]),
-            "core_end": ls._mins_to_hhmm(core[-1][0] + step),
+            "core_end": ls._ext_hhmm(core[-1][0] + step),
             "core_minutes": core[-1][0] + step - core[0][0],
             "lagna": mid_v.limbs["lagna"],
             "navamsa": mid_v.limbs["navamsa"],
             "core_score": mid_v.score,
             "min_score": min(vd.score for _, vd in run),
-            "band": band,
+            "band": mid_v.band(),
             "shukla": mid_v.limbs["tithi_index"] <= 15,
             "core_mid": mid_m,
             "adjustments": list(mid_v.adjustments),
@@ -918,11 +1037,18 @@ def _parse(d: str) -> date:
 
 def evaluate_instant(venue: Venue, partners: tuple[Partner, ...], date_str: str,
                      hhmm: str, options: VivahaOptions | None = None) -> dict:
-    """Every veto and adjustment at one civil instant at the venue."""
+    """The verdict of the minute that opens at one wall time at the venue: every
+    veto and adjustment at that instant, plus the vetoes of the rest of the
+    minute and of the guard band. Refuses a wall time that names no instant, or
+    two, or one on the other side of the date's clock change: a scan never offers
+    one, and answering for some other instant would be silent."""
     civil = _parse(date_str)
-    ctx = _Context(venue, partners, options or VivahaOptions(), civil, civil)
+    ctx = _Context(venue, partners, options or VivahaOptions(), civil, civil, exhaustive=True)
     minute = ls._hhmm_to_mins(hhmm)
-    v = _guard(ctx, civil, minute, evaluate(ctx, civil, minute))
+    if not ctx.clock.usable(civil, minute):
+        raise ValueError(f"{date_str} {hhmm} is not a usable wall time at the venue "
+                         "(its clock changes on that date)")
+    v = _guard(ctx, civil, minute, ctx.base(civil, minute))
     return {"instant": v.instant, "vetoed": v.vetoed, "vetoes": v.vetoes,
             "adjustments": v.adjustments, "score": v.score, "band": v.band(),
             "limbs": v.limbs}
@@ -957,15 +1083,16 @@ def _refined_minutes(ctx: _Context, d: date, lo: int, hi: int, step: int) -> lis
     sampled minutes either side of every panchanga-pure sample (or the edge of
     the allowed hours). A step coarser than a minute therefore only decides
     where to look; every served edge is a minute-exact veto boundary, and a
-    veto that begins between two samples splits the run it falls in."""
+    veto that begins between two samples splits the run it falls in. A minute the
+    venue's clock cannot stand behind (a clock-change date) is never one of them."""
     first_minute = -(-lo // step) * step
-    coarse = [m for m in range(first_minute, hi, step) if ctx.base(d, m) is not None]
+    coarse = range(first_minute, hi, step)
     out: set[int] = set()
     for i, m in enumerate(coarse):
         if ctx.base(d, m).panchanga_pure:
             a = coarse[i - 1] + 1 if i else lo
             b = coarse[i + 1] - 1 if i + 1 < len(coarse) else hi - 1
-            out.update(range(a, b + 1))
+            out.update(m for m in range(a, b + 1) if ctx.clock.usable(d, m))
     return sorted(out)
 
 
@@ -986,11 +1113,8 @@ def scan_vivaha(venue: Venue, partners: tuple[Partner, ...], start_date: str,
     unclean: list[dict] = []
     d = first
     while d <= last:
-        samples = []
-        for m in _refined_minutes(ctx, d, lo, hi, step):
-            base = ctx.base(d, m)
-            if base is not None:
-                samples.append((m, _guard(ctx, d, m, base)))
+        samples = [(m, _guard(ctx, d, m, ctx.base(d, m)))
+                   for m in _refined_minutes(ctx, d, lo, hi, step)]
         day_windows = _windows_for_day(samples, 1)
         for w in day_windows:
             w["date"] = d.isoformat()

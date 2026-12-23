@@ -427,7 +427,7 @@ def test_d19_alternate_lagna_list():
 def test_selectors_name_every_disagreement_but_the_display_only_one():
     sel = vv.VivahaOptions().selectors()
     assert sorted(sel, key=lambda k: int(k[1:])) == [
-        f"D{i}" for i in range(1, 20) if i != 14]
+        f"D{i}" for i in range(1, 21) if i != 14]
     assert sel["D13"] == [270, 1140]
     assert vv.VivahaOptions(profile="north").selectors()["D13"] == [0, 1440]
 
@@ -816,27 +816,6 @@ def test_every_weekday_tithi_dosha_row(date_str, hhmm, vara, tithi, rule):
 
 
 # ---------------------------------------------------------------------------
-# A day flag that could not be answered is a veto (fail closed)
-# ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize("flag, rule", [
-    ("is_adhik_maasa", "adhika_masa"),
-    ("is_eclipse_day", "eclipse"),
-])
-def test_an_unanswered_day_flag_vetoes(monkeypatch, flag, rule):
-    from bphs_core import lagna_shuddhi
-    real = lagna_shuddhi._ScanDays.locate
-
-    def unanswered(self, date_str, minutes):
-        view, vmins = real(self, date_str, minutes)
-        return {**view, flag: None}, vmins
-
-    assert rule not in rules(at("2027-02-11", "13:20"))
-    monkeypatch.setattr(lagna_shuddhi._ScanDays, "locate", unanswered)
-    assert rule in rules(at("2027-02-11", "13:20"))
-
-
-# ---------------------------------------------------------------------------
 # The no-window fallback names a lagna failure, and only a lagna failure
 # ---------------------------------------------------------------------------
 
@@ -881,7 +860,8 @@ def test_the_fallback_is_not_served_for_a_panchanga_veto():
 
 
 # ---------------------------------------------------------------------------
-# Chaturmas (north): Ashadha Shukla Ekadashi to Kartika Shukla Ekadashi
+# Chaturmas (north): from Ashadha Shukla Ekadashi. Where it ENDS is D20, pinned
+# in tests/test_vivaha_edges.py.
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("date_str, tithi_index, vetoed", [
@@ -890,7 +870,7 @@ def test_the_fallback_is_not_served_for_a_panchanga_veto():
     ("2027-08-03", 1, True),       # Shravana Pratipada, the day after a new moon
     ("2027-08-20", 18, True),      # Shravana
     ("2027-11-08", 10, True),      # Kartika Shukla Dashami: still inside
-    ("2027-11-09", 11, False),     # Kartika Shukla Ekadashi (Prabodhini)
+    ("2027-11-11", 12, False),     # Kartika Shukla Dwadashi at sunrise: open
 ])
 def test_chaturmas_is_vetoed_for_the_north(date_str, tithi_index, vetoed):
     v = at(date_str, "09:00", profile="north")
@@ -922,12 +902,14 @@ def test_the_lunar_month_follows_the_new_moon_within_one_vaara():
 def test_phalguna_is_month_twelve():
     clock = vv.event_clock.make_clock(5.5, "Asia/Colombo")
     jd = vv.ls._jd_for_local("2027-03-15", 9 * 60, 5.5)
-    assert vv.lunar_month_at(jd, COLOMBO, clock, date(2027, 3, 15)) == 12
+    assert vv.lunar_month_at(jd, COLOMBO, clock, date(2027, 3, 15)) == (12, False)
     assert at("2027-03-15", "09:00", profile="north")["limbs"]["lunar_month"] == "Phalguna"
 
 
-@pytest.mark.parametrize("answer", [RuntimeError("no new moon found"), [13, False, False]])
-def test_an_unanswerable_lunar_month_fails_closed(monkeypatch, answer):
+@pytest.mark.parametrize("profile", ["north", "tamil", "sinhala"])
+@pytest.mark.parametrize("answer", [
+    RuntimeError("no new moon found"), [13, False, False], [6, None, False]])
+def test_an_unanswerable_lunar_month_fails_closed(monkeypatch, answer, profile):
     def broken(jd, place):
         if isinstance(answer, Exception):
             raise answer
@@ -938,6 +920,5 @@ def test_an_unanswerable_lunar_month_fails_closed(monkeypatch, answer):
     # Only this module's reader is broken: the day frame's own Adhika check
     # (bphs_core.muhurat) keeps the real library.
     monkeypatch.setattr(vv, "drik", SimpleNamespace(lunar_month=broken))
-    with pytest.raises(muhurat.MuhurtaLimbError):
-        at("2027-08-20", "09:00", profile="north")
-    assert "chaturmas" not in rules(at("2027-08-20", "09:00"))      # not read off the north
+    with pytest.raises(muhurat.MuhurtaLimbError, match="lunar_month"):
+        at("2027-08-20", "09:00", profile=profile)
