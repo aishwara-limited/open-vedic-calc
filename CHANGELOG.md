@@ -66,7 +66,13 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   12th Moon lower the score. A new profile, `tamil_jaffna`, follows a Jaffna
   almanac. What the sources leave open keeps its earlier reading, is a named variant
   (thirteen new selectors, D22 to D34, and new values of D2, D3, D5, D7, D8, D12, D15
-  and D16) and is listed in the new response field `disputed_rules`. The response's
+  and D16) and is listed in the new response field `disputed_rules`. That
+  list is every open cell of the README's table, both printed from
+  `bphs_core/vivaha_sources.py`; a rule that no variant moves is listed with a null
+  `disagreement` and `selector`. A rule on the 2nd house, which two Tamil sources and one
+  Sinhala source state, is named in `rules_not_applied`. Far from the equator, a day on
+  which Venus or Jupiter does not cross the horizon is closed on its own instead of
+  failing the search. The response's
   `selectors` names the reading in force, never `profile`.
 
 - Every day of `POST /v1/muhurat` carries `panchaka_segments`: the Vedic day

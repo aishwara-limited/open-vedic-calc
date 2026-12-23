@@ -34,7 +34,7 @@ Every rule is a row of data, and every point where the sources disagree is a
 named selector on :class:`VivahaOptions` whose default is the profile's
 documented default and whose alternatives are the documented variants
 (``DISAGREEMENT_SELECTORS``). The points a profile's own sources leave open are
-served on every result with the reading in force (``DISPUTED_RULES``), and so are
+served on every result with the reading in force (``vivaha_sources.RULES``), and so are
 the rules this module does not apply (``RULES_NOT_APPLIED``), so a report never
 implies a check that was not made or an agreement that does not exist.
 
@@ -52,13 +52,14 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Literal, get_args, get_type_hints
 
 import swisseph as swe
 
-from . import eclipses, event_clock, muhurat, panchaka, utils
+from . import eclipses, event_clock, muhurat, panchaka, utils, vivaha_sources
 from . import lagna_shuddhi as ls
 from .chart import _COMBUSTION_ORB
 
@@ -260,6 +261,11 @@ RULES_NOT_APPLIED = (
      "reason": "the broad cancellation of any fault by a benefic in an angle or trine is "
                "not used; it is read only for kartari and, as a variant, for the "
                "weekday-tithi doshas"},
+    {"rule": "second_house_empty",
+     "reason": "a rule for the 2nd house from the lagna is not applied, so a planet there "
+               "neither bars nor lowers a minute: two Tamil sites, nithramatrimony and "
+               "mronlineastro, want it clean with the 7th and the 8th (tamil), and "
+               "Sithmalaya wants no malefic in it (sinhala)"},
 )
 
 # Disagreement id -> the VivahaOptions field that selects it. D14 (the Sinhala
@@ -281,7 +287,7 @@ DISAGREEMENT_SELECTORS = {
 
 # What "profile" means for each selector that has it. A selector the tradition's own
 # sources settle carries their reading; one they leave open keeps the reading this
-# engine had (and is named in DISPUTED_RULES).
+# engine had (and is open in vivaha_sources.RULES).
 _COMMON_DEFAULTS: dict[str, object] = {
     "rikta": "veto", "solar_months": "tamil", "purnima": "allow", "tuesday": "veto",
     "ashtami_navami": "penalty", "combustion_buffer_days": 0,
@@ -331,63 +337,6 @@ _PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "fault_exceptions": "on",                                      # MC 46-47, 88
         "lagna_sign": "penalty",         # DRIK: a preference, not applied to its list; RAM
     },
-}
-
-# The points each tradition's own sources leave open: (rule, disagreement id, why).
-# Served on every result with the reading in force.
-_D_GEMINI = ("solar_month", "D3", "Sinhala astrologers agree on the four kona months but not on "
-             "whether the whole month is closed, least of all for Gemini")
-_D_ADHIKA = ("adhika_masa", "D25", "published wedding days fall in the extra month, and other "
-             "sources avoid it")
-_D_RIKTA = ("rikta_tithi", "D2", "published wedding days use Rikta tithis that rule sources reject")
-DISPUTED_RULES: dict[str, tuple[tuple[str, str, str], ...]] = {
-    "sinhala": (
-        _D_GEMINI, _D_ADHIKA,
-        ("combust", "D24", "no Sinhala source states the ban, and published wedding days ignore it"),
-        _D_RIKTA,
-        ("tuesday", "D5", "sources avoid Tuesday, and one published wedding day is a Tuesday"),
-        ("purnima", "D4", "no source found for or against the full moon"),
-        ("chandra_bala", "D26", "no Sinhala source says whether the 4th and 12th Moon bar a day "
-         "whose star is good"),
-        ("malefic_in_8", "D28", "no Sinhala source found on the Sun, Saturn or the nodes in the 8th"),
-        ("benefic_in_7", "D15", "no Sinhala source found on benefics in the 7th and the 8th"),
-        ("malefic_in_lagna", "D34", "published times have a malefic rising, so the lagna may not "
-         "be tested at all"),
-    ),
-    "tamil": (
-        ("nakshatra", "D7", "muhurtham-day calendars use seven stars the wedding rules reject; "
-         "they may not be meant for weddings only"),
-        _D_RIKTA, _D_ADHIKA,
-        ("combust", "D24", "one Tamil source disagrees with the ban, and calendars ignore it"),
-        ("purnima", "D4", "one source avoids the full moon"),
-        ("benefic_in_7", "D15", "one source wants the 7th wholly empty, another bars only malefics"),
-        ("papa_kartari", "D29", "sources differ on whether a benefic cancels it"),
-    ),
-    "tamil_jaffna": (
-        _D_RIKTA, _D_ADHIKA,
-        ("benefic_in_7", "D15", "the almanac offers two days with Jupiter in the 7th, after a rite"),
-        ("malefic_in_lagna", "D34", "the almanac offers windows with the Sun or a node rising"),
-        ("tara_bala", "D16", "the almanac's exceptions for the bride's own star are not modelled; "
-         "it lowers her score"),
-    ),
-    "north": (
-        ("solar_month", "D3", "the publisher's rules page and the texts close Libra, and its own "
-         "yearly list opens it after Chaturmas"),
-        ("combust", "D24", "the publisher closes the days the star is not seen at the venue, "
-         "which last months at the latitude of London in some years; other lists there do not"),
-        ("tuesday", "D5", "the classical texts reject Tuesday; the published list does not test it"),
-        ("rikta_tithi", "D2", "the classical texts reject Rikta tithis; the published list does "
-         "not test them"),
-        ("dagdha_tithi", "D22", "the texts reject the weekday-tithi doshas, or let a benefic "
-         "cancel them; the published list does not test them"),
-        ("chandra_bala", "D26", "the publisher asks for one of star and Moon for each partner, "
-         "the texts for a good Moon for both"),
-        ("malefic_in_8", "D28", "two classical texts disagree on Rahu and Ketu in the 8th"),
-        ("panchaka", "D12", "the classical text bars Mrityu by the Sun's degree; the published "
-         "list does not test it"),
-        ("navamsa", "D33", "a classical verse admits only five navamsas; other sources state a "
-         "preference"),
-    ),
 }
 
 
@@ -507,16 +456,20 @@ class VivahaOptions:
                 for did, attr in DISAGREEMENT_SELECTORS.items()}
 
     def disputed(self) -> list[dict]:
-        """The points the profile's own sources leave open, with the reading in force
-        and the other readings a request can select."""
-        now = self.in_force()
-        return [
-            {"rule": rule, "disagreement": did, "selector": DISAGREEMENT_SELECTORS[did],
-             "in_force": getattr(now, DISAGREEMENT_SELECTORS[did]),
-             "alternatives": [v for v in _choices()[DISAGREEMENT_SELECTORS[did]]
-                              if v not in ("profile", getattr(now, DISAGREEMENT_SELECTORS[did]))],
-             "reason": why}
-            for rule, did, why in DISPUTED_RULES[self.profile]]
+        """The points the profile's own sources leave open: every open cell of
+        ``vivaha_sources.RULES``, with the reading in force and the other readings a
+        request can name. A rule no variant moves has no disagreement id and no selector."""
+        in_force = self.selectors()
+        out = []
+        for row, cell in vivaha_sources.open_points(self.profile):
+            did = row.disagreement
+            name = DISAGREEMENT_SELECTORS[did] if did else None
+            now = in_force[did] if did else cell.does
+            out.append({
+                "rule": row.rules[0], "disagreement": did, "selector": name, "in_force": now,
+                "alternatives": [v for v in _choices().get(name, ()) if v not in ("profile", now)],
+                "reason": cell.open})
+        return out
 
 
 @functools.cache
@@ -761,6 +714,7 @@ class _Context:
         self._base: dict[tuple[date, int], Verdict] = {}
         self._seen: dict[tuple[str, int, bool], bool] = {}
         self._asta: dict[tuple[str, date], int | None] = {}
+        self._always_up: set[tuple[str, int, bool]] = set()
 
     @functools.cached_property
     def eclipse_dates(self) -> dict[date, str]:
@@ -805,22 +759,35 @@ class _Context:
                 depression = utils.sun_depression_at_horizon(
                     jd - 1.0 if morning else jd, graha, self.venue.lat, self.venue.lon, morning)
                 if depression is None:
-                    raise ValueError(f"{graha} neither rises nor sets at the venue")
+                    depression = self._all_night(graha, jd - 0.5 if morning else jd + 0.5)
+                    if depression > -math.inf:
+                        self._always_up.add(key)
                 as_morning, drawing_away, closing = _VISIBLE_DEPRESSION[graha]
                 needed = as_morning if morning else (
                     closing if combustion(jd + 1.0, graha)[1] < from_sun else drawing_away)
                 self._seen[key] = depression >= needed
         return self._seen[key]
 
+    def _all_night(self, graha: str, midnight: float) -> float:
+        """How far below the horizon the Sun stands at a local mean midnight on which
+        *graha* neither rises nor sets. A star that stays up is in the sky then and can be
+        seen if the night is dark enough; one that stays below the horizon cannot be, however
+        dark: that day is one of its Asta, like any other on which it is not seen."""
+        if utils.altitude(midnight, graha, self.venue.lat, self.venue.lon) < 0.0:
+            return -math.inf
+        return -utils.altitude(midnight, "Sun", self.venue.lat, self.venue.lon)
+
     def days_from_asta(self, graha: str, vedic_day: date, sunrise: float) -> int | None:
         """How many days a vaara is from one on which *graha* is set (Asta): 0 on
         such a day, None beyond the buffer (D8). A day is clear of it when the star is
         seen before this sunrise and the next, or after the sunsets before, on and
         after the day: the day whose evening shows the star for the last time is the
-        first of its Asta, as DRIK's list labels it."""
+        first of its Asta, as DRIK's list labels it. A day on which the star does not cross
+        the horizon has no setting or rising to judge, and is closed too, but only itself:
+        a star that stays up is in sight, so it lends no buffer to the days beside it."""
         key = (graha, vedic_day)
+        noon = self._noon(sunrise)
         if key not in self._asta:
-            noon = math.floor(sunrise + self.venue.lon / 360.0) + 1
 
             def asta(n: int) -> bool:
                 return not (
@@ -830,9 +797,21 @@ class _Context:
             with muhurat._require("combustion", vedic_day, "vivaha_asta_failed",
                                   f"the rising and setting of {graha} could not be computed"):
                 reach = self.opts.combustion_buffer_days or 0
-                self._asta[key] = next(
+                self._asta[key] = 0 if self.stays_up(graha, sunrise) else next(
                     (k for k in range(reach + 1) if asta(noon - k) or asta(noon + k)), None)
         return self._asta[key]
+
+    def _noon(self, sunrise: float) -> int:
+        """The number of the local mean noon that follows a sunrise (``_star_seen``)."""
+        return math.floor(sunrise + self.venue.lon / 360.0) + 1
+
+    def stays_up(self, graha: str, sunrise: float) -> bool:
+        """Whether *graha*, near the Sun, does not rise or does not set on the day of this
+        *sunrise* because it stays above the horizon, as happens far from the equator."""
+        noon = self._noon(sunrise)
+        for morning in (True, False):
+            self._star_seen(graha, noon, morning)
+        return bool({(graha, noon, True), (graha, noon, False)} & self._always_up)
 
     # An instant is addressed as (its civil date on the venue clock, minutes
     # past that date's midnight ON THAT DATE'S OFFSET, the one in force at its
@@ -866,9 +845,39 @@ class _Context:
             self._base[key] = evaluate(self, civil, minute, exhaustive=self._exhaustive)
         return self._base[key]
 
+    def prime(self, civil: date, minutes: Sequence[int]) -> None:
+        """Evaluate *minutes* of a date ahead of their use, a short run at a time.
+
+        Every ephemeris call takes the process-wide lock. Scans that run side by side and
+        take it a call at a time hand it to each other tens of thousands of times a day of
+        the search, and each hand-over waits for the interpreter: three such scans took
+        almost six times as long as one. A run of ``_LOCK_RUN`` instants holds it once,
+        for a few milliseconds, so a chart request still waits for no more than that."""
+        for i in range(0, len(minutes), _LOCK_RUN):
+            _evaluate_run(self, civil, minutes[i:i + _LOCK_RUN])
+
     def forget_before(self, civil: date) -> None:
         for key in [k for k in self._base if k[0] < civil]:
             del self._base[key]
+
+
+# How many instants a scan evaluates under one hold of the ephemeris lock.
+_LOCK_RUN = 20
+
+
+def _evaluate_run(ctx: _Context, civil: date, minutes: Sequence[int]) -> None:
+    """Fill the context's cache with a short run of one date's instants. The first is read
+    on its own: it may need a day or the run's eclipses computed, which take their own,
+    longer holds, one after another."""
+    if minutes:
+        ctx.base(civil, minutes[0])
+        _hold_for(ctx, civil, minutes[1:])
+
+
+@utils.serialized_ephemeris
+def _hold_for(ctx: _Context, civil: date, minutes: Sequence[int]) -> None:
+    for m in minutes:
+        ctx.base(civil, m)
 
 
 def _after_sunrise(view: dict, hhmm: str) -> int:
@@ -1182,7 +1191,9 @@ def _combustion_rule(ctx: _Context, v: Verdict, jd: float, graha: str,
     if o.combustion == "rising_setting":
         away = ctx.days_from_asta(graha, vedic_day, sunrise)
         if away == 0:
-            v.veto("combust", f"{graha} is set (Asta): not seen at the venue that day",
+            v.veto("combust", f"{graha} stays above the horizon at the venue that day, so its "
+                   "setting and rising cannot be judged" if ctx.stays_up(graha, sunrise)
+                   else f"{graha} is set (Asta): not seen at the venue that day",
                    disagreement="D24")
         elif away is not None:
             v.veto("combust_buffer", f"{graha} is set (Asta) within {buffer} days",
@@ -1615,6 +1626,7 @@ def _refined_minutes(ctx: _Context, d: date, lo: int, hi: int, step: int) -> lis
     samples splits the run it falls in. A minute the venue's clock cannot stand
     behind (a clock-change date) is never one of them."""
     samples = [*range(lo, hi - 1, step), hi - 1]
+    ctx.prime(d, samples)
     out: set[int] = set()
     for before, m, after in zip([lo - 1, *samples], samples, [*samples[1:], hi]):
         if ctx.base(d, m).panchanga_pure:
@@ -1639,8 +1651,9 @@ def scan_vivaha(venue: Venue, partners: tuple[Partner, ...], start_date: str,
     unclean: list[dict] = []
     d = first
     while d <= last:
-        samples = [(m, _guard(ctx, d, m, ctx.base(d, m)))
-                   for m in _refined_minutes(ctx, d, lo, hi, step)]
+        minutes = _refined_minutes(ctx, d, lo, hi, step)
+        ctx.prime(d, minutes)
+        samples = [(m, _guard(ctx, d, m, ctx.base(d, m))) for m in minutes]
         day_windows = _windows_for_day(samples, 1)
         for w in day_windows:
             w["date"] = d.isoformat()

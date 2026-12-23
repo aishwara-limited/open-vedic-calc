@@ -163,12 +163,82 @@ def test_a_star_far_from_the_sun_is_always_seen():
     assert asta_days("Jupiter", LONDON, "2026-01-01", "2026-01-31", buffer=3) == []
 
 
-def test_a_star_that_does_not_rise_fails_closed(monkeypatch):
+def test_a_star_that_never_rises_or_sets_is_not_seen(monkeypatch):
+    """It stays below the horizon, so the day is one of its Asta, not an error."""
     monkeypatch.setattr(utils, "sun_depression_at_horizon", lambda *a: None)
+    monkeypatch.setattr(utils, "altitude", lambda *a: -1.0)
+    ctx = context(DELHI, "2026-01-05")
+    assert ctx.days_from_asta("Venus", date(2026, 1, 5), swe.julday(2026, 1, 5, 1.5)) == 0
+
+
+@pytest.mark.parametrize("sun, seen", [(-5.4, False), (-6.4, True)])
+def test_a_star_that_never_sets_is_seen_when_the_night_is_dark_enough(monkeypatch, sun, seen):
+    monkeypatch.setattr(utils, "sun_depression_at_horizon", lambda *a: None)
+    monkeypatch.setattr(utils, "altitude",
+                        lambda jd, graha, lat, lon: sun if graha == "Sun" else 2.0)
+    ctx, n = context(DELHI, "2026-01-05"), noon_of(DELHI, "2026-01-05")
+    assert (ctx._star_seen("Venus", n, True), ctx._star_seen("Venus", n, False)) == (seen, seen)
+
+
+def test_a_star_that_stays_up_closes_its_own_day_alone(monkeypatch):
+    """It is in sight, so the days beside it are not days of an Asta or its buffer."""
+    real, day = utils.sun_depression_at_horizon, noon_of(DELHI, "2026-03-20")
+    noon = day - DELHI[1] / 360.0
+    monkeypatch.setattr(utils, "sun_depression_at_horizon", lambda jd, *a: (
+        None if a[0] == "Jupiter" and abs(jd - noon) < 0.1 else real(jd, *a)))
+    monkeypatch.setattr(utils, "altitude", lambda jd, graha, *a: -30.0 if graha == "Sun" else 5.0)
+    monkeypatch.setattr(vv, "combustion", lambda *a: (False, 60.0))
+    ctx = context(DELHI, "2026-03-20", combustion_buffer_days=3)
+    away = {d: ctx.days_from_asta("Jupiter", date(2026, 3, d), swe.julday(2026, 3, d, 1.0))
+            for d in range(17, 24)}
+    # The search from the noon of the 20th is the evening of the 20th and the dawn of the 21st.
+    assert away == {17: None, 18: None, 19: None, 20: 0, 21: 0, 22: None, 23: None}
+
+
+def test_a_rising_that_cannot_be_computed_still_fails_closed(monkeypatch):
+    def broken(*a):
+        raise swe.Error("no data")
+    monkeypatch.setattr(utils, "sun_depression_at_horizon", broken)
     ctx = context(DELHI, "2026-01-05")
     with pytest.raises(muhurat.MuhurtaLimbError) as e:
         ctx.days_from_asta("Venus", date(2026, 1, 5), swe.julday(2026, 1, 5, 1.5))
     assert e.value.limb == "combustion"
+
+
+REYKJAVIK = vv.Venue(64.15, -21.94, 0.0, "Atlantic/Reykjavik")
+
+
+def test_a_day_on_which_venus_never_rises_closes_that_day_and_not_the_search():
+    """Reykjavik, 14 April 2028: Venus does not rise, because it does not set. A search over
+    that day used to be refused whole."""
+    jd = swe.julday(2028, 4, 13, 13.5)
+    assert utils.sun_depression_at_horizon(jd, "Venus", 64.15, -21.94, True) is None
+    v = vv.evaluate_instant(REYKJAVIK, COUPLE, "2028-04-14", "12:00",
+                            vv.VivahaOptions(profile="north"))
+    assert [(x["detail"][:29], x["disagreement"]) for x in v["vetoes"]
+            if x["rule"] == "combust"] == [("Venus stays above the horizon", "D24")]
+    out = vv.scan_vivaha(REYKJAVIK, COUPLE, "2028-04-10", "2028-04-20",
+                         vv.VivahaOptions(profile="north"), 1800)
+    assert out["windows"] == [] and out["profile"] == "north"
+
+
+def test_a_search_offers_its_open_dates_beside_a_day_without_a_rising():
+    """The same day in a search that also has dates the star does not close."""
+    real = utils.sun_depression_at_horizon
+    lost = swe.julday(2027, 3, 4, 0.0)
+
+    def one_day_lost(jd, graha, lat, lon, rising):
+        if graha == "Venus" and lost <= jd < lost + 1.0:
+            return None
+        return real(jd, graha, lat, lon, rising)
+
+    delhi = vv.Venue(DELHI[0], DELHI[1], 5.5, "Asia/Kolkata")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(utils, "sun_depression_at_horizon", one_day_lost)
+        patch.setattr(utils, "altitude", lambda *a: -1.0)
+        out = vv.scan_vivaha(delhi, COUPLE, "2027-02-27", "2027-03-09",
+                             vv.VivahaOptions(profile="north"), 1800)
+    assert out["windows"]
 
 
 def test_a_body_that_never_crosses_the_horizon_is_none():

@@ -1572,9 +1572,10 @@ class VivahaDisputedRule(BaseModel):
     """A point the profile's own sources leave open: the reading in force, the other
     values its selector takes, and why it is open."""
     rule: str
-    disagreement: str
-    selector: str
-    in_force: str | int
+    disagreement: str | None = Field(
+        description="the disagreement id of its variant; null for a rule no variant moves")
+    selector: str | None
+    in_force: str | int | list[int]
     alternatives: list[str]
     reason: str
 
