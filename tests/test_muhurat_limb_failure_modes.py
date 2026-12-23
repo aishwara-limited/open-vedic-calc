@@ -28,8 +28,10 @@ the day's tithi/karana NAMES still raise because they ARE the served day
 panchanga.) A limb feeding any of those decides which minute is recommended, and a dropped window or a ``None`` there does not make
 the engine cautious — it silently deletes a veto or a candidate. The limbs with
 **zero** reads anywhere in the scan pipeline (moonrise, moonset, the four
-end-times, the amrita windows, the 30-muhurta display table, the personal
-balam strings) are the ones that may degrade.
+end-times, the amrita windows, the 30-muhurta table, the personal balam strings)
+are the ones that may degrade. (The wedding scan reads the 30-muhurta table for
+Saturday's Durmuhurtam, and raises for itself when it is empty: pinned in
+tests/test_vivaha_edges.py.)
 
 ``TestEveryDrikLimbIsClassified`` is the guard on the split itself: it discovers
 the ``drik`` entry points by PARSING the module (not grepping it), requires each
@@ -159,7 +161,7 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
     "next_solar_eclipse": (RAISE, "eclipse"),
     "next_lunar_eclipse": (RAISE, "eclipse"),
     "lunar_month": (RAISE, "adhik_maasa"),
-    # --- supplementary: zero reads in the scan pipeline ---
+    # --- supplementary: zero reads in the lagna-shuddhi pipeline ---
     "moonrise": (DEGRADE, "moonrise"),
     "moonset": (DEGRADE, "moonset"),
     "muhurthas": (DEGRADE, "all_muhurtas"),

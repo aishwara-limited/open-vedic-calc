@@ -1473,7 +1473,8 @@ class VivahaMuhurtaRequest(RefusesConventionsSelector):
     variants: VivahaVariants = Field(default_factory=VivahaVariants)
     step_seconds: int = Field(
         60, ge=60, le=3600, multiple_of=60,
-        description=("Sampling step, in whole minutes up to an hour. Every minute "
+        description=("Sampling step, in whole minutes up to an hour. The first and "
+                     "the last allowed minute are always sampled. Every minute "
                      "between the samples either side of a sample that clears the "
                      "panchanga is evaluated, so served window edges are "
                      "minute-exact at any step."))

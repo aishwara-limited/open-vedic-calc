@@ -521,8 +521,10 @@ class _Context:
         self.venue, self.opts = venue, opts
         self.partners = _named(partners)
         self.clock = event_clock.make_clock(venue.tz_offset, venue.tz_name)
+        # The guard of the run's first and last minutes reads past both midnights
+        # (``_guard``), into whatever vaara lies there.
         self.days = ls._ScanDays("venue", venue.lat, venue.lon, self.clock,
-                                 first, last, None, None)
+                                 first, last, None, None, reach=opts.guard_minutes + 1)
         self._span = (first, last)
         self._exhaustive = exhaustive
         self._masa: dict[tuple[date, int], tuple[int, bool]] = {}
@@ -614,7 +616,8 @@ _FIRST_TWO_LABEL = "Durmuhurtam (Saturday, muhurtas 1 and 2)"
 def _saturday_durmuhurtam(view: dict, served: list[dict], reading: str) -> list[dict]:
     """Saturday's Durmuhurtam windows under one reading of D21. The first two
     muhurtas are read from the day's own table of thirty, which the day panel may
-    serve empty; a veto that cannot be placed RAISES."""
+    serve empty (it is a supplementary limb there); a veto that cannot be placed
+    RAISES."""
     first_two, third = _SATURDAY_DURMUHURTAM[reading]
     windows = list(served) if third else []
     if first_two:
@@ -1141,20 +1144,18 @@ def _lagna_not_clean_entry(day: str, samples: list[tuple[int, Verdict]],
 
 
 def _refined_minutes(ctx: _Context, d: date, lo: int, hi: int, step: int) -> list[int]:
-    """The minutes of *d* to evaluate one by one: the whole span between the two
-    sampled minutes either side of every panchanga-pure sample (or the edge of
-    the allowed hours). A step coarser than a minute therefore only decides
-    where to look; every served edge is a minute-exact veto boundary, and a
-    veto that begins between two samples splits the run it falls in. A minute the
-    venue's clock cannot stand behind (a clock-change date) is never one of them."""
-    first_minute = -(-lo // step) * step
-    coarse = range(first_minute, hi, step)
+    """The minutes of *d* to evaluate one by one. The allowed hours are sampled at
+    their first minute, every *step* after it, and at their last; around every
+    panchanga-pure sample the whole span between its two neighbours is taken. A
+    step coarser than a minute therefore only decides where to look; every served
+    edge is a minute-exact veto boundary, and a veto that begins between two
+    samples splits the run it falls in. A minute the venue's clock cannot stand
+    behind (a clock-change date) is never one of them."""
+    samples = [*range(lo, hi - 1, step), hi - 1]
     out: set[int] = set()
-    for i, m in enumerate(coarse):
+    for before, m, after in zip([lo - 1, *samples], samples, [*samples[1:], hi]):
         if ctx.base(d, m).panchanga_pure:
-            a = coarse[i - 1] + 1 if i else lo
-            b = coarse[i + 1] - 1 if i + 1 < len(coarse) else hi - 1
-            out.update(m for m in range(a, b + 1) if ctx.clock.usable(d, m))
+            out.update(n for n in range(before + 1, after) if ctx.clock.usable(d, n))
     return sorted(out)
 
 

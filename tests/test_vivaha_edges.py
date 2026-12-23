@@ -5,8 +5,9 @@ begins or ends: an eclipse that crosses civil midnight, a lunar month that turns
 after noon, a clock change inside the guard band, a veto that opens or closes
 between two whole minutes, a window that reaches the end of the date, a window
 that would run through a low-scoring stretch, the two edges of Chaturmas, a
-sunset after midnight, the twelve hours round a sankranti, the ghati round a
-tithi's end, and Saturday's Durmuhurtam.
+sunset after midnight, a sunrise within minutes of midnight, the twelve hours
+round a sankranti, the ghati round a tithi's end, Saturday's Durmuhurtam, and the
+two ends of the allowed hours.
 
 Pins hold under both ephemeris runtimes: an instant that must sit on a limb
 boundary is solved from the engine inside the test, never written down.
@@ -20,6 +21,7 @@ import swisseph as swe
 from jhora.panchanga import drik
 
 from bphs_core import eclipses, event_clock, muhurat, utils
+from bphs_core import lagna_shuddhi as ls
 from bphs_core import vivaha as vv
 
 COLOMBO = vv.Venue(6.9271, 79.8612, 5.5, "Asia/Colombo")
@@ -273,6 +275,29 @@ def test_a_scan_offers_no_minute_before_the_clock_changes(monkeypatch, day, firs
     monkeypatch.setattr(vv, "evaluate", lambda *a, **k: vv.Verdict("x"))
     ctx = vv._Context(NEW_YORK, ROHINI_ANURADHA, vv.VivahaOptions(), day, day)
     assert vv._refined_minutes(ctx, day, 0, 1440, step) == list(range(first, 1440))
+
+
+@pytest.mark.parametrize("step", [1, 7, 45, 60])
+@pytest.mark.parametrize("lo, hi", [(730, 770), (725, 730), (725, 726), (0, 1440), (719, 1439)])
+@pytest.mark.parametrize("clean", ["first", "last", "all"])
+def test_a_scan_samples_both_ends_of_the_allowed_hours(monkeypatch, lo, hi, step, clean):
+    """A window that touches either end of the allowed hours is found at any step,
+    also one longer than the hours themselves; and a sample that clears the
+    panchanga opens every minute out to its neighbours, never one outside."""
+    wanted = {"first": {lo}, "last": {hi - 1}, "all": set(range(lo, hi))}[clean]
+
+    def only(ctx, civil, minute, *, exhaustive=True):
+        v = vv.Verdict("x")
+        if minute not in wanted:
+            v.veto("elsewhere", "")
+        return v
+
+    monkeypatch.setattr(vv, "evaluate", only)
+    day = date(2027, 2, 11)
+    ctx = vv._Context(COLOMBO, ROHINI_ANURADHA, vv.VivahaOptions(), day, day)
+    minutes = vv._refined_minutes(ctx, day, lo, hi, step)
+    assert wanted <= set(minutes) <= set(range(lo, hi))
+    assert minutes == sorted(set(minutes))
 
 
 def test_the_clock_answers_the_wall_time_of_every_instant():
@@ -537,6 +562,65 @@ def test_rahu_kalam_is_the_weekday_s_own_where_the_sun_rises_after_noon(time, in
 def test_the_evening_preference_waits_for_a_sunset_after_midnight(date_str, time, evening):
     v = at(date_str, time, FAIRBANKS, BOTH_UTTARA_BHADRAPADA, profile="north")
     assert adjusted(v, "time_preference") == ([5] if evening else [])
+
+
+# ---------------------------------------------------------------------------
+# A sunrise within minutes of midnight
+# ---------------------------------------------------------------------------
+# On the coast of Chukotka near the solstice, or on a clock far from the Sun, a
+# sunrise falls within the guard band of midnight. The band of the date's last
+# minute then ends in the vaara of the date after, and that of its first minute
+# begins in the vaara of two dates before. Those vaaras are read like any other: a
+# date asked for alone gets the verdicts it gets inside a longer run.
+
+DHAKA_UTC = vv.Venue(23.81, 90.41, 0.0, "UTC")
+CHUKOTKA = vv.Venue(66.16, -169.83, 0.0, "Asia/Anadyr")
+BOTH_ASHWINI = (vv.Partner("bride", "Ashwini", "Aries"), vv.Partner("groom", "Ashwini", "Aries"))
+
+
+@pytest.mark.parametrize("venue, day, guard", [
+    (CHUKOTKA, date(2026, 6, 19), 10),      # sunrise 00:05 on the 20th
+    (DHAKA_UTC, date(2030, 3, 23), 2),      # sunrise 00:02 on the 24th
+    (DHAKA_UTC, date(2028, 3, 29), 5),      # sunrise 23:56 on the 28th
+    (DHAKA_UTC, date(2027, 4, 10), 0),      # a Varjyam of the 8th's vaara ends at 00:41
+    (COLOMBO, date(2027, 2, 11), 10),       # an ordinary sunrise
+])
+def test_a_date_alone_is_judged_as_it_is_inside_a_longer_run(venue, day, guard):
+    opts = vv.VivahaOptions(profile="north", guard_minutes=guard)
+
+    def judged(first, last):
+        ctx = vv._Context(venue, BOTH_ASHWINI, opts, first, last, exhaustive=True)
+        return {m: sorted(x["rule"] for x in vv._guard(ctx, day, m, ctx.base(day, m)).vetoes)
+                for m in (*range(0, 60, 7), *range(1425, 1440))}
+
+    alone = judged(day, day)
+    assert alone == judged(day - timedelta(days=2), day + timedelta(days=1))
+    if day == date(2027, 4, 10):
+        assert [m for m in alone if "varjyam" in alone[m]] == [0, 7, 14, 21, 28, 35]
+
+
+def test_a_varjyam_of_two_dates_before_vetoes_the_generic_scan_too():
+    """Dhaka on UTC, 2027-04-10: the sunrise that opens the 9th's vaara is at 23:46
+    on the 9th, and a Varjyam that began before it runs to 00:41 on the 10th."""
+    clock = event_clock.make_clock(0.0, "UTC")
+    day = date(2027, 4, 10)
+    days = ls._ScanDays("Dhaka", DHAKA_UTC.lat, DHAKA_UTC.lon, clock, day, day, None, None)
+    for minute, inside in ((0, True), (40, True), (41, False), (60, False)):
+        view, m = days.locate(day.isoformat(), minute)
+        assert any(w["label"] == "Varjyam"
+                   and ls._hhmm_to_mins(w["start"]) <= m < ls._hhmm_to_mins(w["end"])
+                   for w in view["inauspicious_periods"]) is inside, minute
+
+
+def test_a_scan_does_not_fail_for_a_day_it_never_reads():
+    """Apia skipped 2011-12-30, so that date has no noon and no day. The 28th reads
+    the 27th to the 29th and is answered; the 29th's vaara would end on the 30th."""
+    apia = vv.Venue(-13.83, -171.77, 0.0, "Pacific/Apia")
+    assert vv.scan_vivaha(apia, BOTH_ASHWINI, "2011-12-28", "2011-12-28",
+                          vv.VivahaOptions(profile="north"), 3600)["profile"] == "north"
+    with pytest.raises(muhurat.MuhurtaLimbError, match="utc_offset"):
+        vv.scan_vivaha(apia, BOTH_ASHWINI, "2011-12-29", "2011-12-29",
+                       vv.VivahaOptions(profile="north"), 3600)
 
 
 # ---------------------------------------------------------------------------

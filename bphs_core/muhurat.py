@@ -44,11 +44,13 @@ logger = logging.getLogger(__name__)
 #     but a wrong answer.
 #
 # Limbs with ZERO reads anywhere in that pipeline — moonrise, moonset, the four
-# panchanga end-times, the 30-muhurta display table and the personal-balam
-# strings — are the ones that may degrade. (The Amrita Gadiya window is
-# display-only too, but it is cut from the same nakshatra span the Varjyam veto
-# solves, so it has no failure of its own: if that span cannot be solved, the
-# Varjyam limb has already raised.) They still degrade
+# panchanga end-times, the 30-muhurta table and the personal-balam strings — are
+# the ones that may degrade. (The 30-muhurta table does have one reader outside
+# it: the wedding scan, bphs_core/vivaha.py, places Saturday's Durmuhurtam by the
+# table's first two muhurtas, and RAISES when it is handed an empty one. The
+# Amrita Gadiya window is display-only too, but it is cut from the same nakshatra
+# span the Varjyam veto solves, so it has no failure of its own: if that span
+# cannot be solved, the Varjyam limb has already raised.) They still degrade
 # VISIBLY: the served field falls back to its documented sentinel and the limb
 # names itself in ``degraded_limbs``, from which the summary ``degraded`` flag
 # is derived, so the flag and the list cannot disagree.
@@ -1312,11 +1314,13 @@ def compute_muhurat_for_day(
     #
     # This limb DEGRADES rather than raising, and the line is drawn on what the
     # limb decides, not on how classical it is: the 30-fold division is a named
-    # display table with zero reads anywhere in the scan pipeline (the candidate
-    # minutes come from auspicious_muhurtas + chogadiya, not from here), so its
-    # loss cannot move the recommended instant. Contrast the eclipse /
-    # adhika-maasa flags and the panchaka segments, which raise. The
-    # degradation is explicit: the limb names itself in degraded_limbs.
+    # table that the lagna-shuddhi scans never read (their candidate minutes come
+    # from auspicious_muhurtas + chogadiya, not from here), so its loss cannot
+    # move the instant they recommend. Contrast the eclipse / adhika-maasa flags
+    # and the panchaka segments, which raise. The degradation is explicit: the
+    # limb names itself in degraded_limbs. The wedding scan does read it, for
+    # Saturday's Durmuhurtam (bphs_core/vivaha.py, D21); an empty table is a
+    # missing veto there, so that scan raises for itself.
     #
     # The guard covers ONLY the library call, which had a legitimate
     # environmental failure mode: the division is derived from sunrise/sunset.

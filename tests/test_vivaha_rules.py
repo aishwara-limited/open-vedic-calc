@@ -237,6 +237,19 @@ def test_venus_combust_and_the_buffer_variant():
     assert "combust_buffer" in rules(at("2027-07-04", "08:14", combustion_buffer_days=5))
 
 
+@pytest.mark.parametrize("day, buffer, hit", [
+    ("2027-07-01", 5, False), ("2027-07-02", 5, True),        # before it begins
+    ("2027-09-18", 0, False), ("2027-09-18", 1, True),        # after it ends
+    ("2027-09-20", 3, True), ("2027-09-21", 3, False),
+    ("2027-09-21", 5, True), ("2027-09-22", 5, True), ("2027-09-23", 5, False)])
+def test_the_combustion_buffer_covers_the_days_before_and_after(day, buffer, hit):
+    # Venus is combust from 6 July 2027, 20:08, to 17 September, 22:14, at Colombo.
+    v = at(day, "09:00", combustion_buffer_days=buffer)
+    found = [d for d in details(v, "combust_buffer") if d.startswith("Venus")]
+    assert bool(found) is hit
+    assert not any(d.startswith("Venus") for d in details(v, "combust"))
+
+
 def test_combustion_reads_the_separation_and_the_retrograde_orb():
     import swisseph as swe
     jd = swe.julday(2027, 7, 30, 3.5)                   # 09:00 at Colombo

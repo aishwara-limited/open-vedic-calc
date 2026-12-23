@@ -312,11 +312,102 @@ def test_the_scan_scores_every_instant_once_when_sunrise_moves(monkeypatch, rise
             assert (vaara, vaara_mins) == ("2027-03-10", minute)
 
 
+_DAY = dt.date(2026, 12, 16)
+_ONE = dt.timedelta(days=1)
+
+
+def _with_reach(reach: int) -> ls._ScanDays:
+    return ls._ScanDays("t", _LAT, _LON, _fixed(), _DAY, _DAY, None, None, reach=reach)
+
+
+def test_a_scan_computes_only_the_days_its_instants_need(monkeypatch):
+    """Sunrise at 06:00: the 16th, and three minutes either side of it, lie in the
+    vaaras of the 15th and the 16th, which are cut from the 15th, 16th and 17th.
+    The 14th and the 18th are not asked for: one without a day frame of its own (a
+    polar day, a date the zone skipped) would fail the scan for nothing."""
+    computed = _stub_days(monkeypatch)
+    days = _with_reach(3)
+    for d, m in ((_DAY - _ONE, 1437), (_DAY, 0), (_DAY, 360), (_DAY, 1439), (_DAY + _ONE, 2)):
+        days.locate(d.isoformat(), m)
+    assert sorted(computed) == [_DAY - _ONE, _DAY, _DAY + _ONE]
+
+
+@pytest.mark.parametrize("sunrise, at, vaara", [
+    # Sunrise at 00:01: the minute after it, on the 17th, is the 17th's vaara.
+    (1, (1, 0), 0), (1, (1, 1), 1), (1, (1, 2), 1), (1, (0, 0), -1), (1, (0, 1), 0),
+    # Sunrise at 23:58: the minute before it, on the 15th, is the 14th's vaara.
+    (1438, (-1, 1437), -2), (1438, (-1, 1438), -1), (1438, (0, 0), -1), (1438, (1, 2), 0),
+])
+def test_the_reach_of_a_scan_crosses_a_sunrise_near_midnight(monkeypatch, sunrise, at, vaara):
+    _stub_days(monkeypatch, sunrise=lambda d: sunrise)
+    view, minute = _with_reach(3).locate((_DAY + at[0] * _ONE).isoformat(), at[1])
+    assert view["date"] == (_DAY + vaara * _ONE).isoformat()
+    assert minute == (at[0] - vaara) * 1440 + at[1]
+
+
+@pytest.mark.parametrize("reach", [0, 3])
+def test_an_instant_past_the_reach_of_a_scan_is_refused(monkeypatch, reach):
+    """A caller that reads further than it said may be missing a window."""
+    _stub_days(monkeypatch)
+    days = _with_reach(reach)
+    for d, m in ((_DAY - _ONE, 1440 - reach - 1), (_DAY + _ONE, reach)):
+        with pytest.raises(LookupError):
+            days.locate(d.isoformat(), m)
+    assert days.locate(_DAY.isoformat(), 0)[0]["date"] == "2026-12-15"
+    assert days.locate(_DAY.isoformat(), 1439)[0]["date"] == "2026-12-16"
+
+
+def test_a_vaara_holds_the_windows_of_the_days_either_side(monkeypatch):
+    """Sunrise at 22:15 on every date. The longest Varjyam there is, 109 minutes,
+    begins a minute before the sunrise of the 15th and runs to 00:03 on the 16th;
+    the Brahma muhurta of the 16th precedes the 16th's sunrise. Both lie in the
+    vaara that opens on the 15th, and 00:01 on the 16th is inside the first, which
+    the day of the 14th computed."""
+    def fake(place, d, *a, **k):
+        return {
+            "date": d.isoformat(), "sunrise": "22:15",
+            "auspicious_muhurtas": [
+                {"start": "20:30", "end": "21:20", "label": "Brahma Muhurtha"}],
+            "chogadiya": [],
+            "inauspicious_periods": [{"start": "22:14", "end": "00:03", "label": "Varjyam"}],
+            "is_eclipse_day": False, "is_adhik_maasa": False,
+            "panchaka_segments": [{"of": d}],
+            muhurat.VARJYAM_HOURS_KEY: ((24 + 22 + 14 / 60, 48 + 3 / 60),),
+        }
+
+    monkeypatch.setattr(ls, "compute_muhurat_for_day", fake)
+    view, minute = _with_reach(0).locate(_DAY.isoformat(), 1)
+    assert (view["date"], minute) == ("2026-12-15", 1441)
+
+    def spans(key):
+        return [(w["start"], w["end"]) for w in view[key]]
+
+    assert spans("inauspicious_periods") == [("22:15", "24:03"), ("46:14", "46:15")]
+    assert spans("auspicious_muhurtas") == [("44:30", "45:20")]
+    assert view["panchaka_segments"] == [
+        {"of": _DAY - 2 * _ONE}, {"of": _DAY - _ONE}, {"of": _DAY}]
+
+
+def test_the_last_hour_before_a_night_time_clock_change_is_read(monkeypatch):
+    """Clocks go forward in the night after the 16th, and the 17th is read on the
+    new offset, an hour ahead. The 16th still ends on its own clock at 24:00."""
+    _stub_days(monkeypatch)
+    days = ls._ScanDays("t", _LAT, _LON, _SpringForward(_DAY + _ONE), _DAY, _DAY,
+                        None, None, reach=3)
+    for m in (1379, 1380, 1439):
+        view, minute = days.locate(_DAY.isoformat(), m)
+        assert (view["date"], minute) == ("2026-12-16", m)
+    # Three minutes past it, 00:02 on the old clock, are 01:02 on the 17th's.
+    assert days.locate((_DAY + _ONE).isoformat(), 62)[1] == 1442
+    with pytest.raises(LookupError):
+        days.locate((_DAY + _ONE).isoformat(), 63)
+
+
 def test_the_solo_scan_computes_its_days_as_it_reaches_them(monkeypatch):
     """A 12-day scan computes the days of a vaara when it reaches that vaara:
-    by the first scored instant (00:00 on the 1st) only the four days the
-    vaaras either side of it read exist (30 November to 3 December), and no
-    instant is scored with a day computed more than two days past it.
+    by the first scored instant (00:00 on the 1st) only the two days its vaara is
+    cut from exist (30 November and 1 December), and no instant is scored with a
+    day computed more than one day past it.
     Computing every day up front starves a concurrent chart request of the
     ephemeris lock (tests/test_ephemeris_lock.py)."""
     first, last = dt.date(2026, 12, 1), dt.date(2026, 12, 12)
@@ -339,9 +430,9 @@ def test_the_solo_scan_computes_its_days_as_it_reaches_them(monkeypatch):
     ls.scan_lagna_shuddhi(_LAT, _LON, 5.5, None, None, first.isoformat(),
                           last.isoformat(), "generic", step_seconds=6 * 3600)
     assert len(seen) == 12 * 4
-    assert seen[0] == (4, first + dt.timedelta(days=2))
+    assert seen[0] == (2, first)
     for (n, latest), day in zip(seen, civil):
-        assert latest <= day + dt.timedelta(days=2), (day, latest)
+        assert latest <= day + dt.timedelta(days=1), (day, latest)
     assert sorted(computed) == [
         first + dt.timedelta(days=k) for k in range(-1, 13)
     ]
@@ -392,9 +483,10 @@ def test_a_vaara_across_a_clock_change_is_read_on_its_own_dates_clock(monkeypatc
     assert prev.next_sunrise - prev.sunrise == 23 * 60
     view, m = days.locate(change.isoformat(), 180)
     assert view["date"] == "2026-03-28" and m == 1440 + 120
+    assert sorted(computed) == [(dt.date(2026, 3, 28), 0.0), (dt.date(2026, 3, 29), 1.0)]
+    got = days.candidates(change, change, 30)
+    assert got == {("2026-03-29", m) for m in (150, 180, 210, 240)}
     assert sorted(computed) == [
         (dt.date(2026, 3, 28), 0.0), (dt.date(2026, 3, 29), 1.0),
         (dt.date(2026, 3, 30), 1.0),
     ]
-    got = days.candidates(change, change, 30)
-    assert got == {("2026-03-29", m) for m in (150, 180, 210, 240)}

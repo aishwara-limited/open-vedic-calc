@@ -824,19 +824,37 @@ class _Vaara:
     views: tuple[dict, dict]
 
 
+# The longest a Varjyam runs past the sunrise that ends its vaara, in minutes. It
+# lasts four of its star's sixty ghatis, and the slowest Moon (11.76 degrees a
+# day) takes 27.2 hours over a star: 109 minutes.
+_LATE_VARJYAM_MINS = 120
+
+
 class _ScanDays:
     """The vaaras a scan of civil dates *first* .. *last* needs, for one place.
 
-    An instant on those dates lies in the vaaras that begin on *first* - 1
-    (covering *first*'s pre-dawn hours) through *last*. Two neighbouring days
-    are therefore computed beyond the request -- *first* - 1 (whose night
-    windows reach into *first*, and whose late Varjyam can run up to ~1.8 hours
-    past *first*'s sunrise into *first*'s vaara; no earlier day can reach a
-    requested date) and *last* + 1 (because ``vaara(last)`` needs
-    ``sunrise(last + 1)`` as its exclusive upper bound, and its after-midnight
-    view reads *last* + 1's civil-date eclipse and Adhika Maasa flags). Either
-    neighbouring day can fail for the same reasons as a requested day (a polar
-    day frame), which then fails the scan, naming that date.
+    The instants it may be asked for are those of the dates themselves and of
+    *reach* minutes either side of them (a scan that reads the minutes around
+    each one it judges reaches past both ends); any other is a ``LookupError``.
+    Every day follows from them, and none is computed for another reason: a day
+    can fail (a polar day frame, a date the zone skipped), and that fails the
+    scan, naming the date.
+
+    A vaara is cut from three days:
+
+    * its own;
+    * the next, whose sunrise is its exclusive end, whose Brahma muhurta precedes
+      that sunrise, and whose civil-date eclipse and Adhika Maasa flags its
+      after-midnight view carries;
+    * the one before, whose last Varjyam can run on past the sunrise
+      (``_LATE_VARJYAM_MINS``), when an instant that near the sunrise can be
+      asked for. Its night windows are its own vaara's.
+
+    So a scan of one date usually computes three days, that date and its two
+    neighbours: the pre-dawn hours lie in the vaara of the date before. Where the
+    sunrise falls within minutes of midnight (near the polar circle, or on a
+    clock far from the Sun) the vaara that holds an instant, or the Varjyam that
+    covers it, can be one date further out, and that day is computed too.
 
     Days are computed LAZILY, as the vaaras that need them are asked for, so
     the solo scan interleaves one day's computation with the scoring of the
@@ -864,12 +882,15 @@ class _ScanDays:
     def __init__(self, name: str, lat: float, lon: float,
                  clock: event_clock.EventClock, first: date, last: date,
                  birth_nakshatra: str | None,
-                 birth_moon_sign: str | None) -> None:
+                 birth_moon_sign: str | None, reach: int = 0) -> None:
         self._name, self._lat, self._lon = name, lat, lon
         self.clock = clock
         self._birth = (birth_nakshatra, birth_moon_sign)
         self.origin = first - timedelta(days=1)    # 00:00 UTC on it is axis 0
-        self.last_day = last + timedelta(days=1)   # the last day computed
+        self.last_day = last + timedelta(days=1)   # its sunrise ends vaara(last)
+        # The axis minutes that can be asked for, [begin, end).
+        self._begin = self._midnight(first) - reach
+        self._end = self._midnight(last) + _DAY_MINS + reach
         self._days: dict[date, dict] = {}
         self._placed: dict[date, dict[str, list[tuple[int, int, dict]]]] = {}
         self._vaaras: dict[date, _Vaara] = {}
@@ -893,19 +914,23 @@ class _ScanDays:
             self._placed[d] = _place_day_windows(dd, self._midnight(d))
         return self._days[d]
 
+    def _sunrise(self, d: date) -> int:
+        """Axis minute of the sunrise that opens vaara *d*."""
+        return self._midnight(d) + _hhmm_to_mins(self._day(d)["sunrise"])
+
     def vaara(self, d: date) -> _Vaara:
         if d in self._vaaras:
             return self._vaaras[d]
         nxt = d + timedelta(days=1)
         midnight = self._midnight(d)
-        lo = midnight + _hhmm_to_mins(self._day(d)["sunrise"])
-        hi = self._midnight(nxt) + _hhmm_to_mins(self._day(nxt)["sunrise"])
+        lo, hi = self._sunrise(d), self._sunrise(nxt)
+        # The days it is cut from (see the class docstring); each list keeps its
+        # served order, day by day.
+        cut_from = [d, nxt]
+        if lo + _LATE_VARJYAM_MINS > self._begin:
+            cut_from.insert(0, d - timedelta(days=1))
         lists: dict[str, list[dict]] = {key: [] for key in _WINDOW_LISTS}
-        # Only the neighbouring days can reach this vaara (see the class
-        # docstring); each list keeps its served order, day by day.
-        for f in (d + timedelta(days=k) for k in range(-2, 3)):
-            if not self.origin <= f <= self.last_day:
-                continue
+        for f in cut_from:
             self._day(f)
             for key in _WINDOW_LISTS:
                 for s, e, w in self._placed[f][key]:
@@ -916,15 +941,12 @@ class _ScanDays:
                             "start": _ext_hhmm(s - midnight),
                             "end": _ext_hhmm(e - midnight),
                         })
-        # The panchaka segments of every day computed around this vaara, in
-        # time order: the scorer reads the segment holding an instant by full
-        # Julian Day, and an instant the scan places in this vaara from the
-        # served (minute-truncated) sunrise can lie up to a minute before the
-        # exact sunrise -- in the previous vaara's last segment.
-        segments = [
-            seg for f in (d + timedelta(days=k) for k in range(-2, 3))
-            if f in self._days for seg in self._days[f]["panchaka_segments"]
-        ]
+        # The panchaka segments of those days, in time order: the scorer reads
+        # the segment holding an instant by full Julian Day, and an instant the
+        # scan places in this vaara from the served (minute-truncated) sunrise
+        # can lie up to a minute before the exact sunrise -- in the previous
+        # vaara's last segment.
+        segments = [seg for f in cut_from for seg in self._days[f]["panchaka_segments"]]
         view = {**self._days[d], **lists, "date": d.isoformat(),
                 "panchaka_segments": segments}
         after_midnight = {
@@ -972,9 +994,9 @@ class _ScanDays:
         """The vaara view containing a civil instant, and its extended-clock minute."""
         civil = date.fromisoformat(date_str)
         axis = self._midnight(civil) + time_mins
-        for d in (civil, civil - timedelta(days=1)):
-            if not self.origin <= d < self.last_day:
-                continue
+        if self._begin <= axis < self._end:
+            # The date's own sunrise says which vaara; the other is not computed.
+            d = civil if axis >= self._sunrise(civil) else civil - timedelta(days=1)
             v = self.vaara(d)
             if v.sunrise <= axis < v.next_sunrise:
                 return v.views[0 if d == civil else 1], axis - v.midnight

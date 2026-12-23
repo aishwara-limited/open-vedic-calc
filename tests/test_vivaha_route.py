@@ -5,6 +5,7 @@ both partners by birth star and natal Moon sign. Validation answers 422 before
 any computation; a day frame the engine cannot build (a polar day) is the
 structured muhurat_limb_error 422. Synthetic couple, no personal data.
 """
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -101,12 +102,65 @@ def test_shape_validation_is_422():
 
 
 def test_the_sampling_step_is_whole_minutes_up_to_an_hour():
-    """A step longer than the allowed hours sampled one minute of the day, or
-    none, and answered 200 with no windows."""
-    assert post(step_seconds=3600).status_code == 200
+    """An hour is the longest: a longer one would sample a day too thinly to be
+    worth its answer."""
     assert post(step_seconds=3660).status_code == 422
     assert post(step_seconds=86400).status_code == 422
     assert post(step_seconds=90).status_code == 422
+
+
+@pytest.mark.parametrize("step_seconds", [60, 1800, 2400, 3600])
+def test_a_step_longer_than_the_allowed_hours_still_answers(step_seconds):
+    """12:10 to 12:50 holds no multiple of an hour: nothing was sampled and the
+    request was answered 200 with no windows."""
+    r = post(step_seconds=step_seconds,
+             variants={"allowed_hours": {"start": "12:10", "end": "12:50"}})
+    assert r.status_code == 200, r.text
+    [w] = r.json()["windows"]
+    assert (w["start"], w["end"], w["band"]) == ("12:10", "12:50", "Good")
+
+
+# The guard band of a date's first or last minute reaches the far side of a sunrise
+# that falls within minutes of midnight, into the vaara of the next date or of the
+# one before the last.
+ANADYR = "Asia/Anadyr"
+
+
+def _near_midnight(lat, lon, zone, day, star, sign, **variants):
+    return post(venue_latitude=lat, venue_longitude=lon, venue_timezone=zone,
+                start_date=day, end_date=day, profile="north", variants=variants,
+                partners=[{"role": role, "birth_nakshatra": star, "moon_sign": sign}
+                          for role in ("bride", "groom")])
+
+
+def test_a_sunrise_within_the_guard_of_midnight_is_answered():
+    """Each was a 500: the scan had not computed the day its guard reads."""
+    # Chukotka: sunrise 00:05 on the 20th, and a guard of ten minutes.
+    r = _near_midnight(66.16, -169.83, ANADYR, "2026-06-19", "Ashwini", "Aries",
+                       guard_minutes=10)
+    assert r.status_code == 200, r.text
+    # Dhaka on UTC, six hours behind its Sun: sunrise 00:02 on the 24th.
+    r = _near_midnight(23.81, 90.41, "UTC", "2030-03-23", "Mrigashira", "Taurus",
+                       solar_months="tamil")
+    assert r.status_code == 200, r.text
+    [w] = r.json()["windows"]
+    assert (w["date"], w["start"], w["end"]) == ("2030-03-23", "20:45", "20:52")
+
+
+@pytest.mark.parametrize("args, odd_date", [
+    # Sunrise 00:01 on the 18th: its vaara ends on the 19th, which holds two sunrises.
+    ((66.30, -170.30, ANADYR, "2038-06-17", "Ashwini", "Aries"), "2038-06-19"),
+    # Sunrise 23:58 on the 26th: before it lies the vaara of the 25th's second sunrise.
+    ((23.81, 90.41, "UTC", "2028-03-27", "Rohini", "Taurus"), "2028-03-25"),
+])
+def test_a_guard_that_reaches_a_date_without_a_vaara_names_that_date(args, odd_date):
+    """The guard cannot be read there, and an unread veto is never a pass. The
+    first was a 500; the second blamed the panchaka of a date that has one."""
+    r = _near_midnight(*args, solar_months="tamil")
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert (detail["code"], detail["limb"], detail["target_date"]) == (
+        "muhurat_limb_error", "sunrise", odd_date)
 
 
 def test_the_saturday_durmuhurtam_is_a_variant_of_the_wire():
