@@ -1110,9 +1110,16 @@ def serialized_ephemeris(fn):
 #      closed the previous day. Fairbanks, 2033-06-06: sunrise 03:37, "sunset"
 #      00:01 of the same date. The library then cut Rahu kalam, Yamagandam,
 #      Gulika, Durmuhurtam, the chogadiya and the thirty muhurtas from a day of
-#      minus three and a half hours, and a veto window of negative length vetoes
-#      nothing. 15 May to 2 August 2027: 33 dates at Fairbanks, 45 at Dawson
-#      City, 18 at Akureyri, 37 at Rovaniemi and 79 at Nome.
+#      minus three and a half hours. A window that ends before it starts is read
+#      across midnight, as one of nearly 24 hours, and one that starts before the
+#      sunrise is put on the NEXT date. So the first date of a run of such dates
+#      lost its Rahu kalam, Yamagandam and Gulika (unless one of them opens at
+#      the sunrise itself, as Saturday's Gulika does), and every date after it,
+#      the one after the run included, was vetoed from sunrise to midnight by the
+#      windows of the date before. 15 May to 2 August 2027: 33 dates at
+#      Fairbanks, 45 at Dawson City, 18 at Akureyri, 37 at Rovaniemi and 79 at
+#      Nome. One date at each of the first three lost its vetoes; all the others
+#      were vetoed from sunrise to midnight.
 #   2. AN EVENT ALMOST A DAY AWAY. ``swe.rise_trans`` misplaces the event it is
 #      asked for when the search starts only minutes after the previous one of
 #      the same kind: up to 0.5 s at 30 degrees of latitude, 11 s at 50, 5
@@ -1172,7 +1179,11 @@ def next_solar_event(
 def _local_event(jd: float, place: drik.Place, rsmi: int, after_hours: float) -> list:
     """The first event more than *after_hours* after local midnight of the date
     of the local-clock Julian Day *jd*, in the library's own result shape:
-    ``[hours after that midnight, "HH:MM:SS", local-clock Julian Day]``."""
+    ``[hours after that midnight, "HH:MM:SS", local-clock Julian Day]``.
+
+    The Julian Day is the event's own, counted from that midnight like the hours,
+    so a sunset at 24:03 carries the next date. (The library builds it from the
+    clock reading, which has lost the day, and rounds it to the second.)"""
     y, m, d, _ = swe.revjul(jd)
     midnight = swe.julday(y, m, d, 0.0)
     event = next_solar_event(
@@ -1181,9 +1192,7 @@ def _local_event(jd: float, place: drik.Place, rsmi: int, after_hours: float) ->
     )
     # No event is Julian Day 0, which is how the library itself reads one.
     hours = ((event or 0.0) - midnight) * 24.0 + place.timezone
-    clock = jhora_utils.to_dms(hours, as_string=False)
-    return [hours, jhora_utils.to_dms(hours),
-            jhora_utils.julian_day_number((y, m, d), tuple(clock))]
+    return [hours, jhora_utils.to_dms(hours), midnight + hours / 24.0]
 
 
 def sunrise_of_date(jd: float, place: drik.Place) -> list:
@@ -1212,7 +1221,7 @@ def apply_day_frame() -> None:
             "drik.sunset are not this engine's. The library would close a day "
             "whose sunset falls after midnight at the sunset of the day before, "
             "and every Rahu kalam, Yamagandam, Gulika and Durmuhurtam cut from it "
-            "would veto nothing."
+            "would run backwards and veto the wrong minutes."
         )
 
 
