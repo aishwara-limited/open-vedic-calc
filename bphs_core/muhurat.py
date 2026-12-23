@@ -935,6 +935,16 @@ def compute_muhurat_for_day(
             )
         ss = float_hours_to_hhmm(ss_hours)
 
+    # The library picks a window table by the weekday in force AT the Julian Day
+    # it is given, counted from sunrise. At ``jd``, local noon, that is still the
+    # day before wherever the Sun rises after noon: Dawson City, 2033-12-18, a
+    # Sunday with its sunrise at 12:25, was served Saturday's Rahu Kala (40 dates
+    # there in the winter of 2027-28, 32 at Nome, 13 at Akureyri). So the windows
+    # are read at an instant of this date's own vaara: halfway from its sunrise to
+    # the midnight that ends the date. (No sunrise served here is past that
+    # midnight: ``_vaara_sunrises`` has refused such a date.)
+    jd_vaara = swe.julday(y, m, d, 0.5 * (sr_hours + 24.0))
+
     # UTC boundaries of the civil day [midnight_utc, midnight_utc + 1.0] and
     # Vedic day [jd_rise_utc, jd_next_rise_utc]. Computed once here from the
     # verified sunrise hours so the polar-circle rising-sign probe below and
@@ -1102,11 +1112,11 @@ def compute_muhurat_for_day(
     # Durmuhurtam reading is the one this engine vetoes on.
     if target_date.weekday() != 2:  # not Wednesday
         with _require("abhijit_muhurta", target_date, "muhurat_abhijit_failed", _AUSPICIOUS_HINT):
-            ab = drik.abhijit_muhurta(jd, place)
+            ab = drik.abhijit_muhurta(jd_vaara, place)
             auspicious.append({"start": ab[0][:5], "end": ab[1][:5], "label": "Abhijit Muhurta"})
 
     with _require("brahma_muhurtha", target_date, "muhurat_brahma_failed", _AUSPICIOUS_HINT):
-        bm = drik.brahma_muhurtha(jd, place)
+        bm = drik.brahma_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(bm[0]), "end": float_hours_to_hhmm(bm[1]), "label": "Brahma Muhurtha"})
 
     # Vijaya Muhurtha is the 11th of the 15 daytime muhurtas (sunrise to
@@ -1124,11 +1134,11 @@ def compute_muhurat_for_day(
     })
 
     with _require("godhuli_muhurtha", target_date, "muhurat_godhuli_failed", _AUSPICIOUS_HINT):
-        gm = drik.godhuli_muhurtha(jd, place)
+        gm = drik.godhuli_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(gm[0]), "end": float_hours_to_hhmm(gm[1]), "label": "Godhuli Muhurtha"})
 
     with _require("nishita_muhurtha", target_date, "muhurat_nishita_failed", _AUSPICIOUS_HINT):
-        nm = drik.nishita_muhurtha(jd, place)
+        nm = drik.nishita_muhurtha(jd_vaara, place)
         auspicious.append({"start": float_hours_to_hhmm(nm[0]), "end": float_hours_to_hhmm(nm[1]), "label": "Nishita Muhurtha"})
 
     # 5. Chogadiya windows — the other half of the candidate set (the favourable
@@ -1140,7 +1150,7 @@ def compute_muhurat_for_day(
         "the chogadiya division failed; its favourable windows are half the "
         "candidate minutes a recommendation is chosen from",
     ):
-        gc = drik.gauri_choghadiya(jd, place)
+        gc = drik.gauri_choghadiya(jd_vaara, place)
         for g_type, g_start, g_end in gc:
             label = _CHOGHADIYA_TYPES.get(g_type, "Unknown")
             chogadiya_list.append({"start": g_start[:5], "end": g_end[:5], "label": label})
@@ -1163,19 +1173,19 @@ def compute_muhurat_for_day(
     )
     inauspicious = []
     with _require("rahu_kaalam", target_date, "muhurat_rahu_kaalam_failed", _VETO_HINT):
-        rk = drik.raahu_kaalam(jd, place)
+        rk = drik.raahu_kaalam(jd_vaara, place)
         inauspicious.append({"start": rk[0][:5], "end": rk[1][:5], "label": "Rahu Kala"})
 
     with _require("yamaganda_kaalam", target_date, "muhurat_yamaganda_failed", _VETO_HINT):
-        yg = drik.yamaganda_kaalam(jd, place)
+        yg = drik.yamaganda_kaalam(jd_vaara, place)
         inauspicious.append({"start": yg[0][:5], "end": yg[1][:5], "label": "Yamagandam"})
 
     with _require("gulikai_kaalam", target_date, "muhurat_gulikai_failed", _VETO_HINT):
-        gk = drik.gulikai_kaalam(jd, place)
+        gk = drik.gulikai_kaalam(jd_vaara, place)
         inauspicious.append({"start": gk[0][:5], "end": gk[1][:5], "label": "Gulika"})
 
     with _require("durmuhurtam", target_date, "muhurat_durmuhurtam_failed", _VETO_HINT):
-        dm = drik.durmuhurtam(jd, place)
+        dm = drik.durmuhurtam(jd_vaara, place)
         # dm list of strings in pairs
         if len(dm) >= 2:
             inauspicious.append({"start": dm[0][:5], "end": dm[1][:5], "label": "Durmuhurtam Period 1"})
@@ -1328,7 +1338,7 @@ def compute_muhurat_for_day(
     all_muhur = []
     m30 = None
     with _degradable("all_muhurtas", degraded_limbs, "muhurat_muhurthas_failed"):
-        m30 = drik.muhurthas(jd, place)
+        m30 = drik.muhurthas(jd_vaara, place)
     if m30 is not None:
         if len(m30) != len(_MUHURTA_NAMES):
             raise ValueError(
