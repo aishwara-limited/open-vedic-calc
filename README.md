@@ -517,10 +517,12 @@ minute can touch a veto and never overlaps one. The one resolution limit is a
 veto shorter than a minute that lies wholly inside one minute.
 
 `step_seconds` (default 60, whole minutes up to 3600) is a sampling step, not a
-resolution: around every sample that clears the panchanga, the scan evaluates
-each minute out to the neighbouring samples, so every served window and core
-begins and ends on a minute-exact veto boundary at any step. A coarse step can miss a window that
-lies wholly between two samples; it never serves a vetoed minute.
+resolution. The allowed hours are sampled at their first minute, every step after
+it, and at their last minute, so a step longer than the hours still answers.
+Around every sample that clears the panchanga, the scan evaluates each minute out
+to the neighbouring samples, so every served window and core begins and ends on a
+minute-exact veto boundary at any step. A coarse step can miss a window that lies
+wholly between two samples; it never serves a vetoed minute.
 
 An instant that clears every veto is scored from 50 by the bonuses and
 penalties of the rule set (weekday, paksha, star tier, tara and chandra bala,
@@ -557,7 +559,11 @@ either side of a tithi junction are always those of the instant), `rikta` (D2),
 `durmuhurtam_saturday` (D21). D14 concerns only the printed Sinhala names of two
 tithis and changes no verdict. Rules this scan does not apply are listed in every
 response's `rules_not_applied`. A venue and date with no sunrise-to-sunrise day
-is the 422 `muhurat_limb_error` of the other muhurat scans.
+is the 422 `muhurat_limb_error` of the other muhurat scans. So is a date whose
+guard band reaches one: where the sunrise falls within minutes of midnight, the
+band of the date's first or last minute lies in the day of the second date before
+or of the date after, and that day is computed too. The error names the date that
+has no day.
 
 ### Compatibility (`/v1/compat`)
 

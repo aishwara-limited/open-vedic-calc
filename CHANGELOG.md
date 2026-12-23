@@ -139,7 +139,25 @@ versioned by path (`/v1/`); an entry here never describes a breaking change to
   those three as the best wedding lagnas and Leo, Scorpio and Aquarius among
   the ones to avoid, so the old fixed-sign preference rewarded two avoided
   signs. A fixed-sign navamsa now earns the marriage bonus only by Vargottama
-  or, for Taurus, the benefic-lord fallback.
+  or, for Taurus, the benefic-lord fallback. **Served answers move, and not
+  always up.** At Colombo for 19 to 25 April 2027 and a person born under Rohini,
+  the best instant goes from 22 April 04:45 (Pisces lagna, Scorpio navamsa,
+  Kshema tara, 0.93, `Excellent`) to 23 April 14:39 (Leo lagna, Leo navamsa,
+  Pratyak tara, 0.92, `Fair`): the ranking is by score, and a bad tara caps the
+  band. Over 26 one-week scans of 2027 (every second week) for the same person,
+  9 answers moved: the navamsa served was one of the three best on 9 weeks
+  instead of 5 and one to avoid on 6 instead of 13, and the bands went from 25
+  `Excellent` and 1 `Fair` to 24 `Excellent` and 2 `Good`.
+
+- **A lagna-shuddhi scan now sees a Varjyam that began two dates before.** On a
+  clock far from the Sun a date's sunrise can fall late in the evening, and the
+  last Varjyam of the Vedic day it ends can run past midnight. A scan that began
+  on the next date never computed that day, so `in_varjyam` was false inside the
+  window: at 23.81° N 90.41° E on UTC, 2027-04-10 from 00:00 to 00:41. The day is
+  now computed when its Varjyam can reach the first requested date, and one that
+  has no day frame is the usual `422`. Nothing else moves: at eleven places on
+  their own clocks (34° S to 66.5° N), read at every third minute of a year, every
+  instant is in the same windows as before.
 
 - The electional scans (`/v1/muhurat/lagna-shuddhi`,
   `/v1/muhurat/family-lagna-shuddhi` and their `/async` forms) take each
