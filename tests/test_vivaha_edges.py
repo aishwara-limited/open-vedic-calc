@@ -4,7 +4,9 @@ Every case here is one where a rule and the clock disagree about where something
 begins or ends: an eclipse that crosses civil midnight, a lunar month that turns
 after noon, a clock change inside the guard band, a veto that opens or closes
 between two whole minutes, a window that reaches the end of the date, a window
-that would run through a low-scoring stretch, and the two edges of Chaturmas.
+that would run through a low-scoring stretch, the two edges of Chaturmas, a
+sunset after midnight, the twelve hours round a sankranti, the ghati round a
+tithi's end, and Saturday's Durmuhurtam.
 
 Pins hold under both ephemeris runtimes: an instant that must sit on a limb
 boundary is solved from the engine inside the test, never written down.
@@ -17,7 +19,7 @@ import pytest
 import swisseph as swe
 from jhora.panchanga import drik
 
-from bphs_core import eclipses, event_clock, muhurat
+from bphs_core import eclipses, event_clock, muhurat, utils
 from bphs_core import vivaha as vv
 
 COLOMBO = vv.Venue(6.9271, 79.8612, 5.5, "Asia/Colombo")
@@ -26,6 +28,7 @@ SYDNEY = vv.Venue(-33.87, 151.21, 0.0, "Australia/Sydney")
 NEW_YORK = vv.Venue(40.7128, -74.006, 0.0, "America/New_York")
 HAVANA = vv.Venue(23.1, -82.4, 0.0, "America/Havana")
 LONDON = vv.Venue(51.5074, -0.1278, 0.0, "Europe/London")
+FAIRBANKS = vv.Venue(64.8378, -147.7164, 0.0, "America/Anchorage")
 
 ROHINI_ANURADHA = (vv.Partner("bride", "Rohini", "Taurus"),
                    vv.Partner("groom", "Anuradha", "Scorpio"))
@@ -462,3 +465,225 @@ def test_utc_of_reads_a_julian_day_to_the_second():
     assert vv._utc_of(jd) == datetime(2032, 4, 25, 12, 22)
     assert vv._utc_of(swe.julday(2032, 4, 25, 23.9999999)) == datetime(2032, 4, 26)
     assert vv._utc_of(jd + 1.0) - vv._utc_of(jd) == timedelta(days=1)
+
+
+# ---------------------------------------------------------------------------
+# A venue where the Sun sets after midnight
+# ---------------------------------------------------------------------------
+# Fairbanks, Monday 2033-06-06: sunrise 03:37:46.7, sunset 00:03:30.3 on the 7th,
+# so Rahu kalam (the day's second eighth) runs from 06:10:59.7 to 08:44:12.6. The
+# sunset that closed the day BEFORE, at 00:01, used to close this one: every
+# window of the day had a negative length, and the best window served was
+# 07:35-10:06 with its core at 08:05-08:30, inside Rahu kalam.
+
+BOTH_UTTARA_BHADRAPADA = (vv.Partner("bride", "Uttara Bhadrapada", "Pisces"),
+                          vv.Partner("groom", "Uttara Bhadrapada", "Pisces"))
+
+
+def _eighths(venue, day):
+    """The eight day parts of *day* in hours after its local midnight, from the
+    ephemeris alone: the sunset is searched for from the sunrise."""
+    offset = event_clock.make_clock(venue.tz_offset, venue.tz_name).offset_for(day)
+    midnight = swe.julday(day.year, day.month, day.day, -offset)
+    geopos = (venue.lon, venue.lat, 0.0)
+
+    def event(start, word):
+        status, times = swe.rise_trans(start, swe.SUN, swe.BIT_HINDU_RISING | word, geopos)
+        assert status == 0
+        return times[0]
+
+    rise = event(midnight, swe.CALC_RISE)
+    sets = event(event(rise + 0.01, swe.CALC_SET) - 0.25, swe.CALC_SET)
+    return [((rise + (sets - rise) * k / 8) - midnight) * 24 for k in range(9)]
+
+
+def test_no_window_is_served_inside_rahu_kalam_where_the_sun_sets_after_midnight():
+    parts = _eighths(FAIRBANKS, date(2033, 6, 6))
+    assert parts[8] > 24.0
+    opens, closes = parts[1] * 60, parts[2] * 60
+    windows = scan(FAIRBANKS, BOTH_UTTARA_BHADRAPADA, "2033-06-06", "2033-06-06")
+    assert windows
+    for w in windows:
+        start, end = (int(w[k][:2]) * 60 + int(w[k][3:]) for k in ("start", "end"))
+        assert end + 2 <= opens or start >= closes + 2, (w["start"], w["end"], opens, closes)
+
+
+@pytest.mark.parametrize("rule, part", [
+    ("rahu_kalam", 1), ("yamagandam", 3), ("gulika_kalam", 5)])
+def test_every_day_part_vetoes_where_the_sun_sets_after_midnight(rule, part):
+    parts = _eighths(FAIRBANKS, date(2033, 6, 6))
+    lo, hi = parts[part] * 60, parts[part + 1] * 60
+    for m, inside in ((lo - 5, False), (lo + 2, True), ((lo + hi) / 2, True),
+                      (hi - 2, True), (hi + 5, False)):
+        v = at("2033-06-06", hhmm(int(m)), FAIRBANKS, BOTH_UTTARA_BHADRAPADA)
+        assert (rule in rules(v)) is inside, (hhmm(int(m)), rule)
+
+
+@pytest.mark.parametrize("time, inside", [("13:30", False), ("15:45", True)])
+def test_rahu_kalam_is_the_weekday_s_own_where_the_sun_rises_after_noon(time, inside):
+    # Dawson City, Sunday 2033-12-18: sunrise 12:25, sunset 16:03. Sunday's Rahu
+    # kalam is the eighth part of the day, 15:36 to 16:03, not Saturday's third.
+    dawson = vv.Venue(64.0601, -139.4333, 0.0, "America/Dawson")
+    v = at("2033-12-18", time, dawson)
+    assert v["limbs"]["vara"] == "Sunday"
+    assert ("rahu_kalam" in rules(v)) is inside
+
+
+@pytest.mark.parametrize("date_str, time, evening", [
+    ("2033-06-06", "10:00", False),
+    ("2033-06-06", "23:50", False),        # the Sun is still up
+    ("2033-06-07", "00:10", True),         # the night of the 6th
+])
+def test_the_evening_preference_waits_for_a_sunset_after_midnight(date_str, time, evening):
+    v = at(date_str, time, FAIRBANKS, BOTH_UTTARA_BHADRAPADA, profile="north")
+    assert adjusted(v, "time_preference") == ([5] if evening else [])
+
+
+# ---------------------------------------------------------------------------
+# Twelve hours either side of a sankranti, one ghati either side of a tithi's end
+# ---------------------------------------------------------------------------
+
+def _clock_time(jd):
+    """(date, HH:MM) at Colombo of the minute that holds a UT instant."""
+    y, mo, d, h = swe.revjul(jd + 5.5 / 24)
+    return f"{y}-{mo:02d}-{d:02d}", hhmm(int(h * 60 + 1e-6))
+
+
+@pytest.mark.parametrize("hours, vetoed", [
+    (-12.1, False), (-11.9, True), (-0.1, True), (0.1, True), (11.9, True), (12.1, False)])
+def test_a_sankranti_vetoes_twelve_hours_either_side(hours, vetoed):
+    # Kumbha sankranti, 2027-02-13 about 10:01 at Colombo.
+    ingress = solve(lambda jd: utils.graha_sidereal_longitude(jd, "Sun") >= 300.0,
+                    swe.julday(2027, 2, 13, 0.0), swe.julday(2027, 2, 13, 12.0))
+    v = at(*_clock_time(ingress + hours / 24))
+    assert ("sankranti" in rules(v)) is vetoed
+
+
+# (the tithi that ends, the day on which it does): 5, 10 and 15 of either paksha.
+@pytest.mark.parametrize("ending, day", [
+    (5, date(2027, 1, 13)), (10, date(2027, 1, 18)), (15, date(2027, 1, 22)),
+    (20, date(2027, 1, 27)), (25, date(2027, 2, 1)), (30, date(2027, 2, 6))])
+@pytest.mark.parametrize("limb_reference", ["instant", "sunrise"])
+def test_the_tithi_gandanta_is_one_ghati_either_side(ending, day, limb_reference):
+    midnight = swe.julday(day.year, day.month, day.day, -5.5)
+    turn = solve(lambda jd: vv._tithi_at(jd) == ending % 30 + 1, midnight, midnight + 1.0)
+    for minutes, side in ((-60, None), (-26, None), (-22, "last"), (-2, "last"),
+                          (2, "first"), (22, "first"), (26, None), (60, None)):
+        v = at(*_clock_time(turn + minutes / 1440), limb_reference=limb_reference)
+        found = [x["detail"] for x in v["adjustments"] if x["rule"] == "tithi_gandanta"]
+        if side is None:
+            assert found == [], minutes
+        else:
+            tithi = ending if side == "last" else ending % 30 + 1
+            assert found == [f"{side} ghati of {muhurat.get_tithi_name(tithi)}"], minutes
+            assert adjusted(v, "tithi_gandanta") == [-10]
+
+
+def test_sunrise_limbs_do_not_stretch_the_tithi_gandanta():
+    """Colombo 2030-04-09: the sunrise tithi is not the one at 04:35, and the
+    penalty of one ghati was charged for as long as the two differed."""
+    couple = (vv.Partner("bride", "Dhanishta", "Aquarius"),
+              vv.Partner("groom", "Purva Phalguni", "Leo"))
+    v = at("2030-04-09", "04:35", partners=couple, profile="tamil", limb_reference="sunrise")
+    assert adjusted(v, "tithi_gandanta") == []
+    assert not v["vetoed"] and v["score"] == 92
+
+
+# ---------------------------------------------------------------------------
+# The lunar month belongs to the instant, whatever the limbs are read at (D1)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("limb_reference", ["instant", "sunrise"])
+def test_the_adhika_month_is_read_at_the_instant_under_either_reference(limb_reference):
+    # New York: Adhika Jyeshtha begins at the new moon of 2026-05-16, 16:01 there.
+    before = at("2026-05-16", "15:30", NEW_YORK, limb_reference=limb_reference)
+    after = at("2026-05-16", "16:30", NEW_YORK, limb_reference=limb_reference)
+    assert (before["limbs"]["lunar_month"], after["limbs"]["lunar_month"]) == (
+        "Vaishakha", "Jyeshtha")
+    assert "adhika_masa" not in rules(before)
+    assert "adhika_masa" in rules(after)
+
+
+@pytest.mark.parametrize("limb_reference", ["instant", "sunrise"])
+def test_chaturmas_begins_at_ekadashi_under_either_reference(limb_reference):
+    day = date(2027, 7, 14)
+    midnight = swe.julday(day.year, day.month, day.day, -5.5)
+    ekadashi = solve(lambda jd: vv._tithi_at(jd) == 11, midnight - 1.0, midnight + 0.4)
+    opts = {"profile": "north", "limb_reference": limb_reference}
+    assert "chaturmas" not in rules(at(*_clock_time(ekadashi - 5 / 1440), **opts))
+    assert "chaturmas" in rules(at(*_clock_time(ekadashi + 2 / 1440), **opts))
+
+
+# ---------------------------------------------------------------------------
+# Two partners of one role
+# ---------------------------------------------------------------------------
+
+def test_two_partners_of_one_role_are_both_reported():
+    brides = (vv.Partner("bride", "Rohini", "Taurus"),
+              vv.Partner("bride", "Anuradha", "Scorpio"))
+    v = at("2027-02-11", "13:20", partners=brides)["limbs"]
+    mixed = at("2027-02-11", "13:20")["limbs"]
+    assert (mixed["bride_tara"], mixed["groom_tara"]) == (v["bride_1_tara"], v["bride_2_tara"])
+    assert (mixed["bride_chandra_house"], mixed["groom_chandra_house"]) == (
+        v["bride_1_chandra_house"], v["bride_2_chandra_house"])
+    assert mixed["bride_tara"] != mixed["groom_tara"]
+    assert "bride_tara" not in v
+
+    [w] = scan(COLOMBO, brides, "2027-02-11", "2027-02-11")
+    assert {k for k in w["limbs"] if k.startswith("bride")} == {
+        "bride_1_tara", "bride_2_tara", "bride_1_chandra_house", "bride_2_chandra_house"}
+    # A veto says which of the two it is about: Sagittarius lagna, Moon in Aries.
+    vetoed = at("2027-02-13", "04:00", partners=(brides[0], brides[0]))
+    for rule in ("tara_bala", "chandra_bala", "ashtama_lagna"):
+        assert [x["detail"].split(":")[0] for x in vetoed["vetoes"] if x["rule"] == rule] == [
+            "bride_1", "bride_2"], rule
+
+
+# ---------------------------------------------------------------------------
+# Saturday's Durmuhurtam (D21)
+# ---------------------------------------------------------------------------
+# Most weekdays have one table. For Saturday the sources give either the first
+# two of the day's fifteen muhurtas or the third.
+
+@pytest.mark.parametrize("reading, vetoed", [
+    ("both", (1, 2, 3)), ("first_two", (1, 2)), ("third", (3,))])
+def test_saturday_durmuhurtam_is_an_explicit_reading(reading, vetoed):
+    day = date(2027, 2, 13)
+    parts = _eighths(COLOMBO, day)
+    muhurta = (parts[8] - parts[0]) * 60 / 15
+    for n in range(1, 7):
+        middle = parts[0] * 60 + (n - 0.5) * muhurta
+        v = at("2027-02-13", hhmm(int(middle)), durmuhurtam_saturday=reading)
+        assert v["limbs"]["vara"] == "Saturday"
+        # The reading that is not the day panel's says which selector chose it.
+        assert [x["disagreement"] for x in v["vetoes"] if x["rule"] == "durmuhurtam"] == (
+            [] if n not in vetoed else ["D21"] if n < 3 else [None]), n
+
+
+def test_saturday_durmuhurtam_defaults_to_the_strictest_reading():
+    assert vv.VivahaOptions().selectors()["D21"] == "both"
+
+
+def test_the_saturday_reading_moves_no_other_day():
+    for time in ("06:40", "07:30", "08:20", "11:00"):        # Friday 2027-02-12
+        answers = {"durmuhurtam" in rules(at("2027-02-12", time, durmuhurtam_saturday=r))
+                   for r in ("both", "first_two", "third")}
+        assert len(answers) == 1, time
+
+
+def test_a_saturday_without_its_muhurtas_fails_closed(monkeypatch):
+    """The first two muhurtas come from the day's table of thirty, which the day
+    panel serves empty when the library cannot give it."""
+    def broken(jd, place):
+        raise RuntimeError("no muhurtas")
+
+    monkeypatch.setattr(muhurat.drik, "muhurthas", broken)
+    with pytest.raises(muhurat.MuhurtaLimbError, match="durmuhurtam"):
+        at("2027-02-13", "09:00")
+    assert at("2027-02-13", "09:00", durmuhurtam_saturday="third")["vetoed"] in (True, False)
+
+
+@pytest.mark.parametrize("bad", [{"durmuhurtam_saturday": "second"}])
+def test_an_unknown_saturday_reading_is_refused(bad):
+    with pytest.raises(ValueError, match="durmuhurtam_saturday"):
+        vv.VivahaOptions(**bad)

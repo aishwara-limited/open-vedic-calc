@@ -100,6 +100,23 @@ def test_shape_validation_is_422():
     assert post(conventions={"node_model": "mean"}).status_code == 422
 
 
+def test_the_sampling_step_is_whole_minutes_up_to_an_hour():
+    """A step longer than the allowed hours sampled one minute of the day, or
+    none, and answered 200 with no windows."""
+    assert post(step_seconds=3600).status_code == 200
+    assert post(step_seconds=3660).status_code == 422
+    assert post(step_seconds=86400).status_code == 422
+    assert post(step_seconds=90).status_code == 422
+
+
+def test_the_saturday_durmuhurtam_is_a_variant_of_the_wire():
+    r = post(variants={"durmuhurtam_saturday": "third"})
+    assert r.status_code == 200, r.text
+    assert r.json()["selectors"]["D21"] == "third"
+    assert post().json()["selectors"]["D21"] == "both"
+    assert post(variants={"durmuhurtam_saturday": "second"}).status_code == 422
+
+
 def test_a_polar_venue_is_the_structured_limb_error():
     r = post(venue_latitude=75.0, venue_longitude=20.0, venue_timezone="Europe/Oslo",
              start_date="2027-06-21", end_date="2027-06-21")

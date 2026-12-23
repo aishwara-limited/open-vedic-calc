@@ -1395,6 +1395,8 @@ _HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 class VivahaPartner(RefusesConventionsSelector):
     """One partner, by birth star and natal Moon sign (no birth data needed).
+    Both partners may have the same role; the response then names them
+    ``bride_1`` and ``bride_2`` (or ``groom_1`` and ``groom_2``) in request order.
     The star must lie in the sign; the natal lagna is optional and, when given,
     adds the ashtama-lagna check from it."""
     role: Literal["bride", "groom"]
@@ -1452,6 +1454,10 @@ class VivahaVariants(RefusesConventionsSelector):
         description=("D20 (north profile): Chaturmas ends at the first sunrise in Kartika "
                      "Shukla Dwadashi or later, at the first in Ekadashi or later, or at "
                      "the instant Ekadashi begins"))
+    durmuhurtam_saturday: Literal["both", "first_two", "third"] = Field(
+        "both",
+        description=("D21: Saturday's Durmuhurtam is the first two of the day's fifteen "
+                     "muhurtas, or the third (the one the day panel serves), or both"))
 
 
 class VivahaMuhurtaRequest(RefusesConventionsSelector):
@@ -1466,10 +1472,11 @@ class VivahaMuhurtaRequest(RefusesConventionsSelector):
     profile: Literal["sinhala", "tamil", "north"] = "sinhala"
     variants: VivahaVariants = Field(default_factory=VivahaVariants)
     step_seconds: int = Field(
-        60, ge=60,
-        description=("Sampling step. Every minute between the samples either side of "
-                     "a sample that clears the panchanga is evaluated, so served "
-                     "window edges are minute-exact at any step."))
+        60, ge=60, le=3600, multiple_of=60,
+        description=("Sampling step, in whole minutes up to an hour. Every minute "
+                     "between the samples either side of a sample that clears the "
+                     "panchanga is evaluated, so served window edges are "
+                     "minute-exact at any step."))
 
 
 class VivahaAdjustment(BaseModel):

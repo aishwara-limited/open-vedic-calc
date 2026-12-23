@@ -103,7 +103,7 @@ _BHADRA_ON_EARTH = frozenset({"Cancer", "Leo", "Aquarius", "Pisces"})
 _VARA_NAMES = {1: "Sunday", 2: "Monday", 3: "Tuesday", 4: "Wednesday",
                5: "Thursday", 6: "Friday", 7: "Saturday"}
 _VARA_DELTA = {1: 0, 2: 5, 4: 5, 5: 5, 6: 5, 7: -5}
-_TUESDAY = 3
+_TUESDAY, _SATURDAY = 3, 7
 
 # Day-frame windows that veto, by the label the day frame serves them under.
 _TIME_VETOES = (
@@ -113,6 +113,11 @@ _TIME_VETOES = (
     ("durmuhurtam", "Durmuhurt"),
     ("varjyam", "Varjyam"),
 )
+
+# Saturday's Durmuhurtam (D21), as (the first two of the day's fifteen muhurtas,
+# the one the day frame serves, which is the third). Some panchangas list the
+# first two; the table the day frame reads lists the third.
+_SATURDAY_DURMUHURTAM = {"both": (True, True), "first_two": (True, False), "third": (False, True)}
 
 # Combustion orbs: the ones the engine uses for charts (bphs_core.chart).
 _COMBUST_ORB = {"Venus": 10.0, "Jupiter": 11.0}
@@ -180,6 +185,7 @@ DISAGREEMENT_SELECTORS = {
     "D11": "guard_minutes", "D12": "panchaka", "D13": "allowed_hours",
     "D15": "house_rule", "D16": "janma_tara", "D17": "chandra_259",
     "D18": "dhanu_lagna", "D19": "lagna_list", "D20": "chaturmas_end",
+    "D21": "durmuhurtam_saturday",
 }
 
 
@@ -246,6 +252,7 @@ class VivahaOptions:
     chaturmas_end: Literal[
         "dwadashi_sunrise", "ekadashi_sunrise", "ekadashi_instant",
     ] = "dwadashi_sunrise"                                                      # D20
+    durmuhurtam_saturday: Literal["both", "first_two", "third"] = "both"        # D21
 
     def __post_init__(self) -> None:
         if self.profile not in _ALLOWED_HOURS:
@@ -256,6 +263,8 @@ class VivahaOptions:
             raise ValueError("guard_minutes must be 0..10")
         if self.chaturmas_end not in _CHATURMAS_END_AT_SUNRISE:
             raise ValueError(f"unknown chaturmas_end {self.chaturmas_end!r}")
+        if self.durmuhurtam_saturday not in _SATURDAY_DURMUHURTAM:
+            raise ValueError(f"unknown durmuhurtam_saturday {self.durmuhurtam_saturday!r}")
         if self.allowed_hours is not None:
             s, e = self.allowed_hours
             if not 0 <= s < e <= 1440:
@@ -489,6 +498,16 @@ def eclipse_dates(venue: Venue, clock: event_clock.EventClock, first: date,
 # One instant
 # ---------------------------------------------------------------------------
 
+def _named(partners: tuple[Partner, ...]) -> tuple[tuple[str, Partner], ...]:
+    """The couple, each under the name a verdict uses for them: the role, or the
+    role with a number (``bride_1``, ``bride_2``) when both have the same one."""
+    roles = [p.role for p in partners]
+    return tuple(
+        (p.role if roles.count(p.role) == 1 else f"{p.role}_{n}", p)
+        for n, p in enumerate(partners, 1)
+    )
+
+
 class _Context:
     """Venue, couple, options and the per-date caches of one run. *exhaustive*
     names every veto of an instant instead of stopping at the first that settles
@@ -499,7 +518,8 @@ class _Context:
                  exhaustive: bool = False) -> None:
         if len(partners) != 2:
             raise ValueError("a wedding muhurta takes exactly two partners")
-        self.venue, self.partners, self.opts = venue, tuple(partners), opts
+        self.venue, self.opts = venue, opts
+        self.partners = _named(partners)
         self.clock = event_clock.make_clock(venue.tz_offset, venue.tz_name)
         self.days = ls._ScanDays("venue", venue.lat, venue.lon, self.clock,
                                  first, last, None, None)
@@ -572,12 +592,42 @@ class _Context:
             del self._base[key]
 
 
+def _after_sunrise(view: dict, hhmm: str) -> int:
+    """The minute, on the vaara's own clock, of a wall time of its day or night:
+    one that reads earlier than the sunrise is past the coming midnight."""
+    m = ls._hhmm_to_mins(hhmm)
+    return m if m >= ls._hhmm_to_mins(view["sunrise"]) else m + ls._DAY_MINS
+
+
 def _in_window(m: int, w: dict) -> bool:
     """True when the instant *m*:00 lies inside a day-frame window. The frame
-    TRUNCATES both edges to the minute, so the true start lies within the minute
-    ``start`` names and the true end within the one ``end`` names: the instant
-    ``start``:00 is not inside yet, and the instant ``end``:00 still is."""
+    TRUNCATES both edges, read to the nearest second, to the minute: so the true
+    start lies within the minute ``start`` names and the true end within the one
+    ``end`` names, the instant ``start``:00 is not inside yet, and the instant
+    ``end``:00 still is, each to half a second."""
     return ls._hhmm_to_mins(w["start"]) < m <= ls._hhmm_to_mins(w["end"])
+
+
+_FIRST_TWO_LABEL = "Durmuhurtam (Saturday, muhurtas 1 and 2)"
+
+
+def _saturday_durmuhurtam(view: dict, served: list[dict], reading: str) -> list[dict]:
+    """Saturday's Durmuhurtam windows under one reading of D21. The first two
+    muhurtas are read from the day's own table of thirty, which the day panel may
+    serve empty; a veto that cannot be placed RAISES."""
+    first_two, third = _SATURDAY_DURMUHURTAM[reading]
+    windows = list(served) if third else []
+    if first_two:
+        muhurtas = view.get("all_muhurtas") or []
+        if len(muhurtas) < 2:
+            raise muhurat.MuhurtaLimbError(
+                "durmuhurtam", date.fromisoformat(view["date"]),
+                "the day's muhurtas could not be computed, so Saturday's Durmuhurtam "
+                "cannot be placed")
+        start, end = (_after_sunrise(view, t) for t in (muhurtas[0]["start"], muhurtas[1]["end"]))
+        windows.append({"label": _FIRST_TWO_LABEL,
+                        "start": ls._ext_hhmm(start), "end": ls._ext_hhmm(end)})
+    return windows
 
 
 def _guard(ctx: _Context, civil: date, minute: int, v: Verdict) -> Verdict:
@@ -650,10 +700,14 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     # Day-frame windows (the minute and its guard band are read later, as for
     # every veto).
     for rule, prefix in _TIME_VETOES:
-        hit = next((w for w in view.get("inauspicious_periods", [])
-                    if prefix in (w.get("label") or "") and _in_window(vmins, w)), None)
+        windows = [w for w in view.get("inauspicious_periods", [])
+                   if prefix in (w.get("label") or "")]
+        if rule == "durmuhurtam" and vara == _SATURDAY:
+            windows = _saturday_durmuhurtam(view, windows, o.durmuhurtam_saturday)
+        hit = next((w for w in windows if _in_window(vmins, w)), None)
         if hit is not None:
-            v.veto(rule, f"{hit['label']} {hit['start']}-{hit['end']}")
+            v.veto(rule, f"{hit['label']} {hit['start']}-{hit['end']}",
+                   disagreement="D21" if hit["label"] == _FIRST_TWO_LABEL else None)
     if stop():
         return v
 
@@ -689,11 +743,8 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
         return v
 
     # The four limbs, at the instant (D1 default) or at the vaara's sunrise.
-    ref_civil, ref_jd = civil, jd
     if o.limb_reference == "sunrise":
-        ref_civil = vedic_day
-        ref_jd = ctx.jd(vedic_day, ls._hhmm_to_mins(view["sunrise"]))
-        ref_sun, ref_moon = _sun_moon(ref_jd)
+        ref_sun, ref_moon = _sun_moon(ctx.jd(vedic_day, ls._hhmm_to_mins(view["sunrise"])))
     else:
         ref_sun, ref_moon = sun, moon
     limbs = muhurat.panchanga_from_longitudes(ref_sun, ref_moon)
@@ -737,17 +788,19 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # The lunar month of the same instant as the tithi: Adhika masa for every
-    # profile, Chaturmas (D20) for the north.
-    masa, adhika = ctx.masa(vedic_day, t, ref_jd, ref_civil)
+    # The lunar month of the INSTANT, with the instant's own tithi, whatever D1
+    # reads the four limbs at: Adhika masa for every profile, Chaturmas (D20) for
+    # the north. Both begin at an instant, and a month is not one of the limbs.
+    now = muhurat.tithi_index_from_longitudes(sun, moon)
+    masa, adhika = ctx.masa(vedic_day, now, jd, civil)
     v.limbs["lunar_month"] = MASA_NAMES[masa - 1]
     if adhika:
         v.veto("adhika_masa", f"Adhika (intercalary) {MASA_NAMES[masa - 1]}")
     if (o.profile == "north"
-            and in_chaturmas(masa, t, ctx.sunrise_tithi(vedic_day, view["sunrise"]),
+            and in_chaturmas(masa, now, ctx.sunrise_tithi(vedic_day, view["sunrise"]),
                              o.chaturmas_end)):
-        v.veto("chaturmas", f"Chaturmas: {MASA_NAMES[masa - 1]} {limbs.tithi}",
-               disagreement="D20" if masa == _KARTIKA and t > 10 else None)
+        v.veto("chaturmas", f"Chaturmas: {MASA_NAMES[masa - 1]} {muhurat.get_tithi_name(now)}",
+               disagreement="D20" if masa == _KARTIKA and now > 10 else None)
     if stop():
         return v
 
@@ -799,36 +852,39 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
 
     # The couple: tara bala and chandra bala of each partner (D16, D17).
     transit_star = muhurat.nakshatra_index_from_longitude(moon)
-    for p in ctx.partners:
+    for who, p in ctx.partners:
         tara = tara_of(transit_star, utils.NAKSHATRAS.index(p.nakshatra) + 1)
         house = chandra_house(moon_sign, p.moon_sign)
-        v.limbs[f"{p.role}_tara"] = tara
-        v.limbs[f"{p.role}_chandra_house"] = house
+        v.limbs[f"{who}_tara"] = tara
+        v.limbs[f"{who}_chandra_house"] = house
         if tara in _TARA_VETO:
-            v.veto("tara_bala", f"{p.role}: {tara}")
+            v.veto("tara_bala", f"{who}: {tara}")
         elif tara == "Janma":
             if o.janma_tara == "veto":
-                v.veto("tara_bala", f"{p.role}: Janma", disagreement="D16")
+                v.veto("tara_bala", f"{who}: Janma", disagreement="D16")
             else:
-                v.adjust("janma_tara", -10, f"{p.role}: Janma", disagreement="D16")
+                v.adjust("janma_tara", -10, f"{who}: Janma", disagreement="D16")
         else:
-            v.adjust("tara_bala", 5 if tara in _TARA_PLUS5 else 3, f"{p.role}: {tara}")
+            v.adjust("tara_bala", 5 if tara in _TARA_PLUS5 else 3, f"{who}: {tara}")
         if house in (4, 8, 12):
-            v.veto("chandra_bala", f"{p.role}: Moon in the {house}th from the natal Moon")
+            v.veto("chandra_bala", f"{who}: Moon in the {house}th from the natal Moon")
         elif house in (2, 5, 9):
             if o.chandra_259 == "paksha" and shukla:
-                v.adjust("chandra_bala", 3, f"{p.role}: house {house} in Shukla paksha",
+                v.adjust("chandra_bala", 3, f"{who}: house {house} in Shukla paksha",
                          disagreement="D17")
         else:
-            v.adjust("chandra_bala", 3, f"{p.role}: house {house}")
+            v.adjust("chandra_bala", 3, f"{who}: house {house}")
     if stop():
         return v
 
-    # Tithi gandanta: the last ghati of tithis 5/10/15, the first of 1/6/11.
-    if tp in (5, 10, 15) and _tithi_at(jd + _GHATI_DAYS) != t:
-        v.adjust("tithi_gandanta", -10, f"last ghati of {limbs.tithi}")
-    elif tp in (1, 6, 11) and _tithi_at(jd - _GHATI_DAYS) != t:
-        v.adjust("tithi_gandanta", -10, f"first ghati of {limbs.tithi}")
+    # Tithi gandanta: the last ghati of tithis 5/10/15, the first of 1/6/11. The
+    # junction is an instant, so it is read from the tithi in force at this one,
+    # under either reading of D1.
+    now_in_paksha = (now - 1) % 15 + 1
+    if now_in_paksha in (5, 10, 15) and _tithi_at(jd + _GHATI_DAYS) != now:
+        v.adjust("tithi_gandanta", -10, f"last ghati of {muhurat.get_tithi_name(now)}")
+    elif now_in_paksha in (1, 6, 11) and _tithi_at(jd - _GHATI_DAYS) != now:
+        v.adjust("tithi_gandanta", -10, f"first ghati of {muhurat.get_tithi_name(now)}")
 
     # Muhurta bonuses and the profile's time preference.
     label = ls._label_at(vmins, view.get("auspicious_muhurtas", []))
@@ -837,7 +893,7 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if o.profile == "north":
         if label == "Godhuli Muhurtha":
             v.adjust("godhuli", 5, "Godhuli (use with caution)")
-        if vmins >= ls._hhmm_to_mins(view["sunset"]):
+        if vmins >= _after_sunrise(view, view["sunset"]):
             v.adjust("time_preference", 5, "evening or night lagna")
     else:
         lo, hi = _PREFERRED_HOURS[o.profile]
@@ -922,18 +978,27 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     if house["Jupiter"] in (1, 5, 7, 9) or house["Venus"] in (1, 7):
         v.adjust("benefic_on_lagna", 10, "Jupiter or Venus in or aspecting the lagna")
     if lagna_lord in _BENEFICS and house[lagna_lord] in (1, 4, 5, 7, 9, 10):
-        v.adjust("lagna_lord", 5, f"{lagna_lord} in the {house[lagna_lord]}th")
+        v.adjust("lagna_lord", 5, f"{lagna_lord} in the {ls._ordinal(house[lagna_lord])}")
 
     # Ashtama lagna: the 8th sign from either partner's natal Moon or lagna.
-    for p in ctx.partners:
+    for who, p in ctx.partners:
         for natal in (p.moon_sign, p.lagna_sign):
             if natal is not None and (li - utils.SIGNS.index(natal)) % 12 + 1 == 8:
-                v.veto("ashtama_lagna", f"{p.role}: 8th from natal {natal}", lagna=True)
+                v.veto("ashtama_lagna", f"{who}: 8th from natal {natal}", lagna=True)
 
 
 # ---------------------------------------------------------------------------
 # Windows and ranking
 # ---------------------------------------------------------------------------
+
+# The limbs a served window carries: the day's and the lagna's, and each
+# partner's, whose names begin with the partner's (``_named``).
+_SERVED_LIMBS = frozenset({
+    "vara", "tithi", "nakshatra", "pada", "yoga", "karana", "lagna", "navamsa",
+    "lagna_class", "navamsa_class", "panchaka",
+})
+_SERVED_PARTNER_LIMBS = ("_tara", "_chandra_house")
+
 
 def _windows_for_day(samples: list[tuple[int, Verdict]], step: int) -> list[dict]:
     """Merge consecutive offered minutes that share a rasi lagna into windows.
@@ -971,11 +1036,8 @@ def _windows_for_day(samples: list[tuple[int, Verdict]], step: int) -> list[dict
             "shukla": mid_v.limbs["tithi_index"] <= 15,
             "core_mid": mid_m,
             "adjustments": list(mid_v.adjustments),
-            "limbs": {k: mid_v.limbs[k] for k in (
-                "vara", "tithi", "nakshatra", "pada", "yoga", "karana", "lagna",
-                "navamsa", "lagna_class", "navamsa_class", "panchaka",
-                "bride_tara", "groom_tara", "bride_chandra_house", "groom_chandra_house",
-            ) if k in mid_v.limbs},
+            "limbs": {k: x for k, x in mid_v.limbs.items()
+                      if k in _SERVED_LIMBS or k.endswith(_SERVED_PARTNER_LIMBS)},
         })
     return out
 

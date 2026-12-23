@@ -459,7 +459,9 @@ A wedding is held at one venue for two people, so this scan takes one venue
 (`venue_latitude`, `venue_longitude`, `venue_timezone`, an IANA zone) and both
 partners, each by `birth_nakshatra` and natal `moon_sign` (the star must lie in
 the sign, or 422), with an optional natal `lagna_sign`, and a `role` of `bride`
-or `groom`. No birth data is needed. It steps through every minute of the
+or `groom`. Each partner's limbs carry the role in their names (`bride_tara`);
+two partners of one role are numbered in request order (`bride_1_tara`,
+`bride_2_tara`). No birth data is needed. It steps through every minute of the
 profile's allowed clock hours on each of the venue's civil dates
 `start_date`..`end_date` (the scanned-day span and the
 `MAX_LAGNA_SHUDDHI_DAYS` cap apply) and applies the wedding rules as **vetoes**:
@@ -471,11 +473,15 @@ profile's allowed clock hours on each of the venue's civil dates
   weekday-tithi doshas, Tuesday;
 - Vishti, Shakuni, Chatushpada and Naga karanas; Vyatipata, Vaidhriti,
   Vishkumbha, Atiganda, Shula, Ganda and Vyaghata yogas;
-- Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam;
+- Rahu kalam, Yamagandam, Gulika kalam, Durmuhurtam and Varjyam. For a Saturday
+  the sources place Durmuhurtam either at the first two of the day's fifteen
+  muhurtas or at the third, the one the `/v1/muhurat` day panel serves:
+  `durmuhurtam_saturday` (D21) selects `both` (default, the strictest),
+  `first_two` or `third`;
 - Venus within 10 degrees of the Sun (8 if retrograde) or Jupiter within 11;
 - the forbidden solar months of the profile, 12 hours either side of a
   sankranti, and an Adhika month, read at the instant (it begins and ends at a
-  new moon, whatever the hour);
+  new moon, whatever the hour) whatever `limb_reference` is;
 - every venue date that the visible phase of an eclipse touches. The phase runs
   from the first contact to the last while the Moon or the Sun is up at the
   venue (for the Moon, the penumbral contacts), so an eclipse that crosses
@@ -510,10 +516,10 @@ it). `guard_minutes: 0` is allowed and means no margin beyond the rule: a served
 minute can touch a veto and never overlaps one. The one resolution limit is a
 veto shorter than a minute that lies wholly inside one minute.
 
-`step_seconds` (default 60) is a sampling step, not a resolution: around every
-sample that clears the panchanga, the scan evaluates each minute out to the
-neighbouring samples, so every served window and core begins and ends on a
-minute-exact veto boundary at any step. A coarse step can miss a window that
+`step_seconds` (default 60, whole minutes up to 3600) is a sampling step, not a
+resolution: around every sample that clears the panchanga, the scan evaluates
+each minute out to the neighbouring samples, so every served window and core
+begins and ends on a minute-exact veto boundary at any step. A coarse step can miss a window that
 lies wholly between two samples; it never serves a vetoed minute.
 
 An instant that clears every veto is scored from 50 by the bonuses and
@@ -540,16 +546,18 @@ no window bands Fair or better is not listed there.
 
 `profile` is `sinhala` (default), `tamil` or `north`. Every point where the
 sources disagree is an explicit field of `variants`, named by its disagreement
-id in the response's `selectors`: `limb_reference` (D1, limbs at the instant or
-at sunrise), `rikta` (D2), `solar_months` (D3), `purnima` (D4), `tuesday` (D5),
-`ashtami_navami` (D6), `moderate_nakshatras` (D7), `combustion_buffer_days`
-(D8), `eclipse_vedha` (D9), `vishti` (D10), `guard_minutes` (D11), `panchaka`
-(D12), `allowed_hours` (D13), `house_rule` (D15), `janma_tara` (D16),
-`chandra_259` (D17), `dhanu_lagna` (D18), `lagna_list` (D19) and
-`chaturmas_end` (D20, `north` only). D14 concerns only the printed Sinhala names
-of two tithis and changes no verdict. Rules
-this scan does not apply are listed in every response's `rules_not_applied`.
-A polar venue is the 422 `muhurat_limb_error` of the other muhurat scans.
+id in the response's `selectors`: `limb_reference` (D1, the tithi, nakshatra,
+yoga and karana at the instant or at sunrise; the lunar month and the ghati
+either side of a tithi junction are always those of the instant), `rikta` (D2),
+`solar_months` (D3), `purnima` (D4), `tuesday` (D5), `ashtami_navami` (D6),
+`moderate_nakshatras` (D7), `combustion_buffer_days` (D8), `eclipse_vedha`
+(D9), `vishti` (D10), `guard_minutes` (D11), `panchaka` (D12), `allowed_hours`
+(D13), `house_rule` (D15), `janma_tara` (D16), `chandra_259` (D17),
+`dhanu_lagna` (D18), `lagna_list` (D19), `chaturmas_end` (D20, `north` only) and
+`durmuhurtam_saturday` (D21). D14 concerns only the printed Sinhala names of two
+tithis and changes no verdict. Rules this scan does not apply are listed in every
+response's `rules_not_applied`. A venue and date with no sunrise-to-sunrise day
+is the 422 `muhurat_limb_error` of the other muhurat scans.
 
 ### Compatibility (`/v1/compat`)
 

@@ -95,28 +95,64 @@ def test_tithi_gandanta_penalty_in_the_first_ghati_of_ekadashi():
     assert adjusted(v, "tithi_gandanta") == [-10]
 
 
-def test_weekday_bonus_and_saturday_penalty():
-    assert adjusted(at("2027-01-01", "14:42"), "vara") == [5]       # Friday
-    assert adjusted(at("2027-01-02", "14:42"), "vara") == [-5]      # Saturday
+@pytest.mark.parametrize("day, vara, delta", [
+    (3, "Sunday", []), (4, "Monday", [5]), (5, "Tuesday", []), (6, "Wednesday", [5]),
+    (7, "Thursday", [5]), (8, "Friday", [5]), (9, "Saturday", [-5])])
+def test_every_weekday_has_its_own_weight(day, vara, delta):
+    v = at(f"2027-01-0{day}", "10:00")
+    assert v["limbs"]["vara"] == vara
+    assert adjusted(v, "vara") == delta
+    assert ("tuesday" in rules(v)) is (vara == "Tuesday")
 
 
 # ---------------------------------------------------------------------------
 # Nakshatra, yoga, karana
 # ---------------------------------------------------------------------------
 
-def test_sthira_star_earns_more_than_another_wedding_star():
-    sthira = at("2027-01-14", "11:28")          # Uttara Bhadrapada
-    other = at("2027-01-06", "13:05")           # Mula pada 2
-    assert sthira["limbs"]["nakshatra"] == "Uttara Bhadrapada"
-    assert adjusted(sthira, "nakshatra") == [10]
-    assert (other["limbs"]["nakshatra"], other["limbs"]["pada"]) == ("Mula", 2)
-    assert adjusted(other, "nakshatra") == [5] and "gandanta_pada" not in rules(other)
+# One real instant for each of the fifteen stars a rule names.
+_STAR_INSTANTS = {
+    "Rohini": ("2027-01-19", "08:00"), "Uttara Phalguni": ("2027-01-26", "08:00"),
+    "Uttara Ashadha": ("2027-01-08", "10:30"), "Uttara Bhadrapada": ("2027-01-14", "08:00"),
+    "Mrigashira": ("2027-01-19", "20:00"), "Magha": ("2027-01-24", "15:00"),
+    "Hasta": ("2027-01-27", "08:00"), "Swati": ("2027-01-01", "20:00"),
+    "Anuradha": ("2027-01-04", "08:00"), "Mula": ("2027-01-06", "13:05"),
+    "Revati": ("2027-01-15", "08:00"),
+    "Ashwini": ("2027-01-16", "08:00"), "Chitra": ("2027-01-01", "08:00"),
+    "Shravana": ("2027-01-09", "15:00"), "Dhanishta": ("2027-01-10", "17:00"),
+}
 
 
-def test_prohibited_yoga_is_vetoed():
-    v = at("2027-01-03", "17:56")
-    assert v["limbs"]["yoga"] == "Shula"
-    assert "prohibited_yoga" in rules(v)
+@pytest.mark.parametrize("star, bonus", [
+    ("Rohini", 10), ("Uttara Phalguni", 10), ("Uttara Ashadha", 10), ("Uttara Bhadrapada", 10),
+    ("Mrigashira", 5), ("Magha", 5), ("Hasta", 5), ("Swati", 5), ("Anuradha", 5),
+    ("Mula", 5), ("Revati", 5)])
+def test_every_wedding_star_is_admitted_and_the_fixed_ones_earn_more(star, bonus):
+    v = at(*_STAR_INSTANTS[star])
+    assert v["limbs"]["nakshatra"] == star
+    assert not rules(v) & {"nakshatra", "gandanta_pada"}
+    assert adjusted(v, "nakshatra") == [bonus]
+
+
+@pytest.mark.parametrize("star", ["Ashwini", "Chitra", "Shravana", "Dhanishta"])
+def test_every_moderate_star_is_admitted_only_by_its_variant(star):
+    v = at(*_STAR_INSTANTS[star])
+    assert v["limbs"]["nakshatra"] == star
+    assert [x["disagreement"] for x in v["vetoes"] if x["rule"] == "nakshatra"] == ["D7"]
+    allowed = at(*_STAR_INSTANTS[star], moderate_nakshatras="allow")
+    assert "nakshatra" not in rules(allowed) and adjusted(allowed, "nakshatra") == []
+
+
+@pytest.mark.parametrize("date_str, hhmm, yoga", [
+    ("2027-01-22", "09:00", "Vishkumbha"),
+    ("2027-01-01", "09:00", "Atiganda"),
+    ("2027-01-03", "17:56", "Shula"),
+    ("2027-01-05", "09:00", "Ganda"),
+    ("2027-01-08", "09:00", "Vyaghata"),
+])
+def test_every_prohibited_yoga_is_vetoed(date_str, hhmm, yoga):
+    v = at(date_str, hhmm)
+    assert v["limbs"]["yoga"] == yoga
+    assert details(v, "prohibited_yoga") == [yoga]
 
 
 def test_vaidhriti_family_and_vishti_and_the_fixed_karana():
@@ -128,9 +164,11 @@ def test_vaidhriti_family_and_vishti_and_the_fixed_karana():
     assert "fixed_karana" in rules(at("2027-01-07", "08:14"))       # Chatushpada
 
 
-def test_parigha_is_a_penalty_not_a_veto():
-    v = at("2027-01-14", "11:28")
-    assert v["limbs"]["yoga"] == "Parigha"
+@pytest.mark.parametrize("date_str, hhmm, yoga", [
+    ("2027-01-14", "11:28", "Parigha"), ("2027-01-09", "17:00", "Vajra")])
+def test_an_avoided_yoga_is_a_penalty_not_a_veto(date_str, hhmm, yoga):
+    v = at(date_str, hhmm)
+    assert v["limbs"]["yoga"] == yoga
     assert adjusted(v, "avoided_yoga") == [-10]
     assert not rules(v) & {"vyatipata_vaidhriti", "prohibited_yoga"}
 
@@ -220,6 +258,13 @@ def test_a_retrograde_venus_takes_the_narrower_orb():
     assert "combust" not in rules(at("2026-10-18", "09:00"))
 
 
+@pytest.mark.parametrize("day, low, high, combust", [(11, 7.0, 8.0, True), (12, 8.0, 9.0, False)])
+def test_the_retrograde_orb_of_venus_is_eight_degrees(day, low, high, combust):
+    import swisseph as swe
+    found, sep = vv.combustion(swe.julday(2030, 1, day, 3.5), "Venus")
+    assert low < sep < high and found is combust
+
+
 def test_adhika_masa_is_vetoed():
     assert "adhika_masa" in rules(at("2026-06-05", "09:00"))
     assert "adhika_masa" not in rules(at("2026-07-10", "09:00"))
@@ -251,6 +296,34 @@ def test_chandra_house_counts_from_the_natal_moon():
     assert vv.chandra_house("Sagittarius", "Taurus") == 8
     assert vv.chandra_house("Taurus", "Taurus") == 1
     assert vv.chandra_house("Aries", "Taurus") == 12
+
+
+# The event Moon in every house from the groom's natal Moon, in both fortnights.
+@pytest.mark.parametrize("house, bright, dark", [
+    (1, "2027-05-20 07:50", "2027-01-03 17:10"), (2, "2027-01-08 05:30", "2027-01-06 05:30"),
+    (3, "2027-01-08 17:10", "2027-02-05 05:30"), (4, "2027-01-11 05:30", "2027-03-06 19:30"),
+    (5, "2027-01-13 17:10", "2027-04-05 12:30"), (6, "2027-01-16 05:30", "2027-05-05 05:30"),
+    (7, "2027-01-18 05:30", None), (8, "2027-01-20 07:50", None),
+    (9, "2027-01-22 05:30", "2027-01-22 19:30"), (10, "2027-02-20 17:10", "2027-01-24 05:30"),
+    (11, "2027-03-22 05:30", "2027-01-26 07:50"), (12, "2027-04-20 17:10", "2027-01-03 05:30"),
+])
+def test_chandra_bala_of_every_house(house, bright, dark):
+    for when, shukla in ((bright, True), (dark, False)):
+        if when is None:                # no such dark-fortnight instant this season
+            continue
+        v = at(*when.split())
+        assert v["limbs"]["groom_chandra_house"] == house
+        assert (v["limbs"]["tithi_index"] <= 15) is shukla
+        earned = [(x["delta"], x["disagreement"]) for x in v["adjustments"]
+                  if x["rule"] == "chandra_bala" and x["detail"].startswith("groom")]
+        assert any(d.startswith("groom") for d in details(v, "chandra_bala")) is (
+            house in (4, 8, 12))
+        if house in (4, 8, 12):
+            assert earned == []
+        elif house in (2, 5, 9):
+            assert earned == ([(3, "D17")] if shukla else [])
+        else:
+            assert earned == [(3, None)]
 
 
 def test_both_partners_are_gated_separately():
@@ -313,6 +386,68 @@ def test_house_rules():
     assert "papa_kartari_7th" in rules(d)
 
 
+# Each malefic alone in the lagna, the 7th and the 8th.
+@pytest.mark.parametrize("graha, date_str, lagna, seventh, eighth", [
+    ("Sun", "2027-01-03", "05:15", "16:45", "14:45"),
+    ("Mars", "2027-01-03", "21:00", "09:15", "07:30"),
+    ("Saturn", "2027-01-10", "11:15", "23:00", "21:15"),
+    ("Rahu", "2027-01-03", "07:30", "19:00", "16:45"),
+    ("Ketu", "2027-01-03", "19:00", "07:30", "05:15"),
+])
+def test_every_malefic_vetoes_from_the_lagna_the_7th_and_the_8th(
+        graha, date_str, lagna, seventh, eighth):
+    for time, house, rule in ((lagna, 1, "malefic_in_lagna"), (seventh, 7, "malefic_in_7"),
+                              (eighth, 8, "malefic_in_8")):
+        v = at(date_str, time)
+        assert v["limbs"]["houses"][graha] == house, time
+        assert details(v, rule) == [graha], time
+
+
+@pytest.mark.parametrize("house, date_str, hhmm", [
+    (1, "2027-01-06", "05:30"), (2, "2027-01-09", "05:30"), (3, "2027-01-11", "05:30"),
+    (4, "2027-01-03", "21:50"), (5, "2027-01-03", "19:30"), (6, "2027-01-03", "14:50"),
+    (7, "2027-01-04", "14:50"), (8, "2027-01-03", "12:30"), (9, "2027-01-03", "10:10"),
+    (10, "2027-01-03", "07:50"), (11, "2027-01-03", "05:30"), (12, "2027-01-04", "05:30"),
+])
+def test_the_moon_is_vetoed_from_three_houses(house, date_str, hhmm):
+    v = at(date_str, hhmm)
+    assert v["limbs"]["houses"]["Moon"] == house
+    assert ("moon_in_dusthana" in rules(v)) is (house in (6, 8, 12))
+    assert adjusted(v, "moon_in_lagna") == ([-5] if house == 1 else [])
+
+
+# Jupiter by house with Venus elsewhere than the 1st and 7th, and the reverse.
+@pytest.mark.parametrize("graha, house, date_str, hhmm", [
+    ("Jupiter", 1, "2027-01-03", "21:50"), ("Jupiter", 2, "2027-01-03", "19:30"),
+    ("Jupiter", 3, "2027-01-03", "17:10"), ("Jupiter", 4, "2027-01-25", "12:30"),
+    ("Jupiter", 5, "2027-01-07", "12:30"), ("Jupiter", 6, "2027-01-03", "12:30"),
+    ("Jupiter", 7, "2027-01-03", "10:10"), ("Jupiter", 8, "2027-01-03", "07:50"),
+    ("Jupiter", 9, "2027-01-03", "05:30"), ("Jupiter", 10, "2027-02-19", "21:50"),
+    ("Venus", 1, "2027-03-22", "05:30"), ("Venus", 7, "2027-01-03", "14:50"),
+])
+def test_jupiter_or_venus_on_the_lagna_earns_its_bonus(graha, house, date_str, hhmm):
+    v = at(date_str, hhmm)
+    houses = v["limbs"]["houses"]
+    assert houses[graha] == house
+    if graha == "Jupiter":
+        assert houses["Venus"] not in (1, 7)
+    else:
+        assert houses["Jupiter"] not in (1, 5, 7, 9)
+    on_lagna = graha == "Venus" or house in (1, 5, 7, 9)
+    assert adjusted(v, "benefic_on_lagna") == ([10] if on_lagna else [])
+
+
+@pytest.mark.parametrize("detail, date_str, hhmm", [
+    ("Moon in the 1st", "2027-01-22", "19:30"), ("Venus in the 4th", "2027-02-24", "21:50"),
+    ("Mercury in the 5th", "2027-01-20", "21:50"), ("Venus in the 7th", "2027-01-03", "14:50"),
+    ("Jupiter in the 9th", "2027-01-03", "05:30"), ("Mercury in the 10th", "2027-04-06", "12:30"),
+])
+def test_a_benefic_lagna_lord_earns_its_bonus_from_six_houses(detail, date_str, hhmm):
+    v = at(date_str, hhmm)
+    assert [(x["delta"], x["detail"]) for x in v["adjustments"]
+            if x["rule"] == "lagna_lord"] == [(5, detail)]
+
+
 def test_benefic_in_7th_or_8th_is_a_penalty_and_strict_makes_it_a_veto():
     v = at("2027-01-02", "14:42")
     assert adjusted(v, "benefic_in_7") == [-10] and adjusted(v, "benefic_in_8") == [-10]
@@ -337,12 +472,29 @@ def test_ashtama_lagna_from_natal_moon_and_from_natal_lagna():
     assert "bride: 8th from natal Libra" in details(with_lagna, "ashtama_lagna")
 
 
-def test_panchaka_penalty_for_sinhala_and_mrityu_veto_for_tamil():
-    s = at("2027-01-01", "14:42")
-    assert s["limbs"]["panchaka"] == "Mrityu"
-    assert "panchaka" not in rules(s) and adjusted(s, "panchaka") == [-10]
-    assert "panchaka" in rules(at("2027-01-01", "14:42", profile="tamil"))
-    assert adjusted(at("2027-01-01", "14:42", panchaka="off"), "panchaka") == []
+@pytest.mark.parametrize("date_str, hhmm, name, vetoed", [
+    ("2027-02-10", "09:30", "Mrityu", True),
+    ("2027-02-10", "11:30", "Roga", True),
+    ("2027-02-11", "11:30", "Agni", False),
+    ("2027-02-11", "09:30", "Raja", False),
+    ("2027-02-12", "07:30", "Chora", False),
+])
+def test_every_panchaka_is_a_penalty_and_two_are_vetoes_for_two_profiles(
+        date_str, hhmm, name, vetoed):
+    sinhala = at(date_str, hhmm)
+    assert sinhala["limbs"]["panchaka"] == name
+    assert "panchaka" not in rules(sinhala) and adjusted(sinhala, "panchaka") == [-10]
+    for profile in ("tamil", "north"):
+        v = at(date_str, hhmm, profile=profile)
+        assert details(v, "panchaka") == ([f"{name} panchaka"] if vetoed else [])
+        assert adjusted(v, "panchaka") == ([] if vetoed else [-10])
+    assert adjusted(at(date_str, hhmm, panchaka="off"), "panchaka") == []
+
+
+def test_a_free_panchaka_costs_nothing():
+    v = at("2027-02-10", "07:30", profile="tamil")
+    assert v["limbs"]["panchaka"] == "Shubha"
+    assert "panchaka" not in rules(v) and adjusted(v, "panchaka") == []
 
 
 # ---------------------------------------------------------------------------
@@ -390,11 +542,20 @@ def test_d7_moderate_stars():
     assert "nakshatra" in rules(at("2027-02-19", "09:00", moderate_nakshatras="allow"))
 
 
-def test_d10_vishti_residence():
-    libra = at("2027-01-02", "05:00", vishti="residence")
-    assert "vishti" not in rules(libra)                       # Moon in Libra: not on earth
-    aquarius = at("2027-01-12", "06:37", vishti="residence")
-    assert "vishti" in rules(aquarius)                        # Moon in Aquarius: on earth
+# One Vishti for the Moon in each sign. Bhadra is "on earth" in four of them.
+@pytest.mark.parametrize("sign, date_str, hhmm, on_earth", [
+    ("Aries", "2027-02-14", "08:00", False), ("Taurus", "2027-03-15", "15:00", False),
+    ("Gemini", "2027-02-17", "08:00", False), ("Cancer", "2027-02-20", "09:00", True),
+    ("Leo", "2027-02-20", "17:00", True), ("Virgo", "2027-01-28", "08:00", False),
+    ("Libra", "2027-01-02", "08:00", False), ("Scorpio", "2027-02-01", "08:00", False),
+    ("Sagittarius", "2027-01-06", "08:00", False), ("Capricorn", "2027-03-06", "15:00", False),
+    ("Aquarius", "2027-01-12", "08:00", True), ("Pisces", "2027-01-15", "15:00", True),
+])
+def test_d10_vishti_residence(sign, date_str, hhmm, on_earth):
+    v = at(date_str, hhmm, vishti="residence")
+    assert (v["limbs"]["karana"], v["limbs"]["moon_sign"]) == ("Vishti", sign)
+    assert ("vishti" in rules(v)) is on_earth
+    assert "vishti" in rules(at(date_str, hhmm))                    # D10 default: all
 
 
 def test_d16_janma_as_a_veto():
@@ -427,7 +588,7 @@ def test_d19_alternate_lagna_list():
 def test_selectors_name_every_disagreement_but_the_display_only_one():
     sel = vv.VivahaOptions().selectors()
     assert sorted(sel, key=lambda k: int(k[1:])) == [
-        f"D{i}" for i in range(1, 21) if i != 14]
+        f"D{i}" for i in range(1, 22) if i != 14]
     assert sel["D13"] == [270, 1140]
     assert vv.VivahaOptions(profile="north").selectors()["D13"] == [0, 1440]
 
@@ -594,6 +755,18 @@ def test_every_result_says_what_it_did_not_check():
 # ---------------------------------------------------------------------------
 # Muhurta bonuses and the profiles' time preference
 # ---------------------------------------------------------------------------
+
+def test_the_allowed_hours_of_every_profile():
+    assert {p: vv.VivahaOptions(profile=p).hours() for p in ("sinhala", "tamil", "north")} == {
+        "sinhala": (270, 1140), "tamil": (270, 1140), "north": (0, 1440)}
+
+
+@pytest.mark.parametrize("profile, opens", [("tamil", 4 * 60 + 30), ("sinhala", 6 * 60)])
+def test_the_morning_preference_runs_from_its_hour_to_noon(profile, opens):
+    for minute, earned in ((opens - 1, []), (opens, [5]), (12 * 60 - 1, [5]), (12 * 60, [])):
+        v = at("2027-02-11", _hhmm(minute), profile=profile)
+        assert adjusted(v, "time_preference") == earned, _hhmm(minute)
+
 
 def test_abhijit_and_the_morning_preference():
     noon = at("2027-02-11", "12:20")
