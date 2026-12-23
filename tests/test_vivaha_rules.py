@@ -497,8 +497,9 @@ def test_every_panchaka_is_a_penalty_and_two_are_vetoes_for_two_profiles(
     sinhala = at(date_str, hhmm)
     assert sinhala["limbs"]["panchaka"] == name
     assert "panchaka" not in rules(sinhala) and adjusted(sinhala, "panchaka") == [-10]
-    for profile in ("tamil", "north"):
-        v = at(date_str, hhmm, profile=profile)
+    for opts in ({"profile": "tamil"}, {"profile": "tamil_jaffna"},
+                 {"profile": "north", "panchaka": "veto_mrityu_roga"}):
+        v = at(date_str, hhmm, **opts)
         assert details(v, "panchaka") == ([f"{name} panchaka"] if vetoed else [])
         assert adjusted(v, "panchaka") == ([] if vetoed else [-10])
     assert adjusted(at(date_str, hhmm, panchaka="off"), "panchaka") == []
@@ -601,7 +602,7 @@ def test_d19_alternate_lagna_list():
 def test_selectors_name_every_disagreement_but_the_display_only_one():
     sel = vv.VivahaOptions().selectors()
     assert sorted(sel, key=lambda k: int(k[1:])) == [
-        f"D{i}" for i in range(1, 22) if i != 14]
+        f"D{i}" for i in range(1, 35) if i != 14]
     assert sel["D13"] == [270, 1140]
     assert vv.VivahaOptions(profile="north").selectors()["D13"] == [0, 1440]
 
@@ -741,7 +742,7 @@ def test_an_exact_tie_goes_to_the_earlier_date_then_time():
 
 def test_a_pre_dawn_minute_belongs_to_the_previous_vaara():
     # Wednesday 2027-01-13 at 03:00 is still Tuesday's vaara (sunrise to sunrise).
-    v = at("2027-01-13", "03:00", profile="north")
+    v = at("2027-01-13", "03:00", profile="north", tuesday="veto")
     assert v["limbs"]["vara"] == "Tuesday" and "tuesday" in rules(v)
     assert at("2027-01-13", "09:00", profile="north")["limbs"]["vara"] == "Wednesday"
 
@@ -960,7 +961,8 @@ def test_swati_is_a_wedding_star():
 _FORBIDDEN_BY_HAND = {
     "north": {"Cancer", "Leo", "Virgo", "Libra", "Sagittarius", "Pisces"},
     "tamil": {"Cancer", "Virgo", "Sagittarius"},
-    "sinhala": {"Cancer", "Virgo", "Sagittarius"},
+    "tamil_jaffna": {"Cancer", "Virgo", "Sagittarius"},
+    "sinhala": {"Gemini", "Virgo", "Sagittarius", "Pisces"},
 }
 # One instant per sidereal solar month, each well clear of the sankranti.
 _SUN_SIGN_DATES = {
@@ -971,7 +973,7 @@ _SUN_SIGN_DATES = {
 }
 
 
-@pytest.mark.parametrize("profile", ["north", "tamil", "sinhala"])
+@pytest.mark.parametrize("profile", ["north", "tamil", "tamil_jaffna", "sinhala"])
 @pytest.mark.parametrize("sign", list(_SUN_SIGN_DATES))
 def test_the_solar_month_table_of_every_profile(profile, sign):
     v = at(_SUN_SIGN_DATES[sign], "09:00", profile=profile)

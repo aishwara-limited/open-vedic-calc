@@ -24,6 +24,14 @@ BASE = {
 }
 
 
+# The strictest reading of every rule the north profile only scores.
+ALL_VETOES = dict(
+    rikta="veto", tuesday="veto", weekday_tithi="veto", day_windows="veto",
+    combustion="orb", combustion_buffer_days=0, partner_bala="both",
+    panchaka="veto_mrityu_roga", house_rule="relaxed", malefics_in_8="all",
+    kartari="any", lagna_faults="standard", fault_exceptions="off", lagna_sign="veto")
+
+
 def post(**over):
     return client.post(ROUTE, json={**BASE, **over})
 
@@ -52,11 +60,12 @@ def test_the_end_of_chaturmas_is_a_variant_of_the_wire():
              "partners": [
                  {"role": "bride", "birth_nakshatra": "Pushya", "moon_sign": "Cancer"},
                  {"role": "groom", "birth_nakshatra": "Revati", "moon_sign": "Pisces"}]}
-    strict = post(**north, variants={"solar_months": "tamil"})
+    strict = post(**north, variants={**ALL_VETOES, "solar_months": "tamil"})
     assert strict.status_code == 200, strict.text
     assert strict.json()["windows"] == []
     assert strict.json()["selectors"]["D20"] == "dwadashi_sunrise"
-    loose = post(**north, variants={"solar_months": "tamil", "chaturmas_end": "ekadashi_sunrise"})
+    loose = post(**north, variants={**ALL_VETOES, "solar_months": "tamil",
+                                    "chaturmas_end": "ekadashi_sunrise"})
     assert [w["lagna"] for w in loose.json()["windows"]] == ["Gemini"]
     assert post(variants={"chaturmas_end": "tulsi"}).status_code == 422
 
@@ -128,7 +137,8 @@ ANADYR = "Asia/Anadyr"
 
 def _near_midnight(lat, lon, zone, day, star, sign, **variants):
     return post(venue_latitude=lat, venue_longitude=lon, venue_timezone=zone,
-                start_date=day, end_date=day, profile="north", variants=variants,
+                start_date=day, end_date=day, profile="north",
+                variants={**ALL_VETOES, **variants},
                 partners=[{"role": role, "birth_nakshatra": star, "moon_sign": sign}
                           for role in ("bride", "groom")])
 
@@ -169,6 +179,59 @@ def test_the_saturday_durmuhurtam_is_a_variant_of_the_wire():
     assert r.json()["selectors"]["D21"] == "third"
     assert post().json()["selectors"]["D21"] == "both"
     assert post(variants={"durmuhurtam_saturday": "second"}).status_code == 422
+
+
+@pytest.mark.parametrize("profile", ["sinhala", "tamil", "tamil_jaffna", "north"])
+def test_every_profile_serves_its_readings_and_its_open_questions(profile):
+    r = post(profile=profile)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["profile"] == profile
+    assert list(body["selectors"]) == [f"D{i}" for i in range(1, 35) if i != 14]
+    assert "profile" not in body["selectors"].values()
+    assert body["disputed_rules"]
+    for x in body["disputed_rules"]:
+        assert set(x) == {"rule", "disagreement", "selector", "in_force", "alternatives", "reason"}
+        if x["disagreement"] is None:                       # a rule no variant moves
+            assert x["selector"] is None and x["alternatives"] == []
+        else:
+            assert body["selectors"][x["disagreement"]] == x["in_force"]
+    assert any(x["disagreement"] is None for x in body["disputed_rules"])
+    assert {x["rule"] for x in body["rules_not_applied"]} >= {
+        "nakshatra_vedha", "benefic_cancels_every_fault"}
+
+
+def test_a_named_reading_of_every_new_selector_reaches_the_engine():
+    asked = {
+        "weekday_tithi": "veto_unless_benefic", "day_windows": "score_gulika",
+        "combustion": "rising_setting", "adhika_masa": "penalty", "partner_bala": "either",
+        "tara_repeats": "first_only", "malefics_in_8": "mars_rahu", "kartari": "directional",
+        "lagna_faults": "extended", "fault_exceptions": "on", "lagna_sign": "penalty",
+        "navamsa_rule": "verse_84", "malefic_in_lagna": "penalty", "combustion_buffer_days": 5,
+        "solar_months": "north_open_libra", "house_rule": "eighth_empty",
+        "janma_tara": "veto_groom", "panchaka": "veto_solar_mrityu",
+        "moderate_nakshatras": "allow_seven",
+    }
+    r = post(variants=asked)
+    assert r.status_code == 200, r.text
+    served = r.json()["selectors"]
+    from bphs_core.vivaha import DISAGREEMENT_SELECTORS
+    by_name = {name: served[did] for did, name in DISAGREEMENT_SELECTORS.items()}
+    assert {k: by_name[k] for k in asked} == asked
+    for name in asked:
+        assert post(variants={name: "no such reading"}).status_code == 422, name
+
+
+def test_the_schema_and_the_engine_take_the_same_readings():
+    from typing import get_args
+
+    from app.schemas import VivahaVariants
+    from bphs_core import vivaha as vv
+    for name, values in vv._choices().items():
+        if name != "profile":
+            assert get_args(VivahaVariants.model_fields[name].annotation) == values, name
+            assert VivahaVariants.model_fields[name].default == getattr(
+                vv.VivahaOptions(), name), name
 
 
 def test_a_polar_venue_is_the_structured_limb_error():

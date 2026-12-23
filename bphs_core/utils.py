@@ -1591,6 +1591,42 @@ def graha_ecliptic_latitude(jd_utc: float, graha: str) -> float:
     return position[1]
 
 
+@serialized_ephemeris
+def altitude(jd: float, graha: str, latitude: float, longitude: float) -> float:
+    """How high the centre of *graha* stands above the horizon at a UT instant, in degrees,
+    geometric (no refraction): negative while it is below."""
+    body, _ = swe.calc_ut(jd, _GRAHA_SWE_BODY[graha], swe.FLG_SWIEPH)
+    return swe.azalt(jd, swe.ECL2HOR, (longitude, latitude, 0.0), 0.0, 0.0, body[:3])[1]
+
+
+@serialized_ephemeris
+def sun_depression_at_horizon(
+    jd_from: float, graha: str, latitude: float, longitude: float, rising: bool,
+) -> float | None:
+    """How far the Sun's centre stands below the horizon, in degrees, when *graha*
+    next rises (or sets) after *jd_from* (UT): negative while the Sun is up, None
+    where the graha neither rises nor sets.
+
+    This is the arc of vision by which a planet's own first and last appearance
+    beside the Sun is judged. The rise or set is the real one, refracted (in the
+    standard atmosphere, 1013.25 hPa and 15 degrees C), unlike the sunrise the day
+    frame reads; the Sun's place below the horizon is geometric. The search can read
+    past the shipped data files, so the ephemeris state is restored on the way out."""
+    event = (swe.CALC_RISE if rising else swe.CALC_SET) | swe.BIT_DISC_CENTER
+    here = (longitude, latitude, 0.0)
+    try:
+        status, times = swe.rise_trans(
+            jd_from, _GRAHA_SWE_BODY[graha], event, here, 1013.25, 15.0, swe.FLG_SWIEPH)
+        if status == -2:                                  # circumpolar
+            return None
+        if status != 0:
+            raise swe.Error(f"no rising or setting of {graha}: status {status}")
+        sun, _ = swe.calc_ut(times[0], swe.SUN, swe.FLG_SWIEPH)
+        return -swe.azalt(times[0], swe.ECL2HOR, here, 0.0, 0.0, sun[:3])[1]
+    finally:
+        restore_ephemeris_state()
+
+
 # ---------------------------------------------------------------------------
 # Per-request POSITION CONVENTIONS: the declared pair, or the other member.
 #

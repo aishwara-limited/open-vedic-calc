@@ -144,6 +144,13 @@ def test_every_c_library_entry_point_is_serialized():
         vivaha._sun_moon,
         vivaha.combustion,
         vivaha.sankranti_within_12h,
+        # Its arc of vision: a rise or set search, and the Sun at that instant.
+        utils.sun_depression_at_horizon,
+        # Whether a star that never crosses the horizon is above it, and how dark it gets.
+        utils.altitude,
+        # A run of a few instants under one hold, so that scans side by side do not trade
+        # the lock at every call.
+        vivaha._hold_for,
         # The lunar month of an instant, and the two new moons it is read from:
         # the wedding scan's, and the day panel's Adhika flag.
         muhurat.lunation,
@@ -165,6 +172,8 @@ def test_scan_entry_points_are_not_serialized_wholesale():
     wait on scan compute" property. Scans serialize through their inner
     per-instant entry points instead."""
     for fn in (
+        vivaha.scan_vivaha,
+        vivaha._refined_minutes,
         lagna_shuddhi.scan_lagna_shuddhi,
         lagna_shuddhi.scan_family_lagna_shuddhi,
         # The ~320-step quarterly lifetime sweep behind /v1/profile: the
@@ -278,3 +287,38 @@ def test_concurrent_charts_match_serial_reference():
         assert snap.rasi_chart == ref.rasi_chart, (
             f"concurrent chart for {person.name} diverged from its serial reference"
         )
+
+
+def test_wedding_scans_side_by_side_do_not_trade_the_lock_at_every_call(monkeypatch):
+    """Counted, not timed: how often one wedding scan takes the lock when it does not already
+    hold it. Three scans at once took about six times as long as one while that was once for
+    every ephemeris call. No hold may cover more than a short run of instants either."""
+    taken, runs, depth = [0], [], threading.local()
+    real = utils.EPHEMERIS_LOCK
+
+    class Counting:
+        def __enter__(self):
+            depth.n = getattr(depth, "n", 0) + 1
+            taken[0] += depth.n == 1
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            depth.n -= 1
+            return real.__exit__(*exc)
+
+    monkeypatch.setattr(utils, "EPHEMERIS_LOCK", Counting())
+    held = vivaha._hold_for
+    monkeypatch.setattr(vivaha, "_hold_for",
+                        lambda ctx, civil, minutes: (runs.append(len(minutes)),
+                                                     held(ctx, civil, minutes)))
+    evaluated = [0]
+    evaluate = vivaha.evaluate
+    monkeypatch.setattr(vivaha, "evaluate", lambda *a, **k: (
+        evaluated.__setitem__(0, evaluated[0] + 1), evaluate(*a, **k))[1])
+    couple = (vivaha.Partner("bride", "Rohini", "Taurus"),
+              vivaha.Partner("groom", "Anuradha", "Scorpio"))
+    vivaha.scan_vivaha(vivaha.Venue(28.6139, 77.2090, 5.5, "Asia/Kolkata"), couple,
+                       "2027-03-08", "2027-03-10", vivaha.VivahaOptions(profile="north"))
+    assert evaluated[0] > 3 * 1440
+    assert max(runs) < 20
+    assert taken[0] < evaluated[0] / 2, (taken, evaluated)
