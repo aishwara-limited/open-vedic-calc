@@ -174,18 +174,35 @@ def test_the_seven_calendar_stars_are_one_variant(star, when):
 def test_the_northern_panchaka_bars_mrityu_by_the_sun_s_degree(when, gone, barred):
     # (whole degrees gone + 4) leaves five when divided by nine.
     v = at(when)
+    assert v["limbs"]["panchaka"] == ("Mrityu" if barred else "Shubha")
     assert vetoes(v, "panchaka") == ([f"Mrityu panchaka (Sun {gone} deg into its sign)"]
                                      if barred else [])
     assert adjusted(v, "panchaka") == []
 
 
 def test_the_northern_panchaka_replaces_the_lagna_one():
-    # 10 February 2027, 11:30 at Colombo is Roga by the lagna reckoning.
+    # 10 February 2027, 11:30 at Colombo is Roga by the lagna reckoning, free
+    # under the northern solar reckoning.
     colombo = vv.Venue(6.9271, 79.8612, 5.5, "Asia/Colombo")
+    lagna = vv.evaluate_instant(colombo, COUPLE, "2027-02-10", "11:30",
+                                vv.VivahaOptions(profile="north", panchaka="veto_mrityu_roga"))
+    assert lagna["limbs"]["panchaka"] == "Roga"
+    assert vetoes(lagna, "panchaka") == ["Roga panchaka"]
+
     v = vv.evaluate_instant(colombo, COUPLE, "2027-02-10", "11:30",
                             vv.VivahaOptions(profile="north"))
-    assert v["limbs"]["panchaka"] == "Roga"
+    assert v["limbs"]["panchaka"] == "Shubha"
     assert vetoes(v, "panchaka") == [] and adjusted(v, "panchaka") == []
+
+    # Delhi 2027-02-02 20:00: Shubha by 4-limb Panchaka-Rahita, Mrityu (Sun 19 deg)
+    # under the northern solar reckoning; limbs['panchaka'] must match the veto.
+    lagna_clear = at("2027-02-02 20:00", panchaka="veto_mrityu_roga")
+    assert lagna_clear["limbs"]["panchaka"] == "Shubha"
+    assert vetoes(lagna_clear, "panchaka") == []
+
+    solar_veto = at("2027-02-02 20:00")
+    assert solar_veto["limbs"]["panchaka"] == "Mrityu"
+    assert vetoes(solar_veto, "panchaka") == ["Mrityu panchaka (Sun 19 deg into its sign)"]
 
 
 def test_combustion_is_a_score_in_the_jaffna_almanac():

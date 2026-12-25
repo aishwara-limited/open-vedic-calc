@@ -1334,22 +1334,27 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     nav = ls._navamsa_sign(asc)
     v.limbs.update({"lagna": lagna_sign, "lagna_degree": round(deg, 4), "navamsa": nav})
 
-    # Panchaka-rahita (D12), from the limbs in force (D1) and the rising lagna.
-    pk = panchaka.panchaka_from_limbs(limbs.tithi_index, vara, limbs.nakshatra_index,
-                                      utils.SIGNS.index(lagna_sign) + 1)
-    v.limbs["panchaka"] = pk["name"]
+    # Panchaka (D12): either the northern solar Mrityu reckoning (MC 73-74) or
+    # 4-limb Panchaka-rahita from the limbs in force (D1) and the rising lagna.
     if o.panchaka == "veto_solar_mrityu":
         # The northern reckoning (MC 73-74): the whole degrees the Sun has gone in its
         # sign, plus four, leave five when divided by nine. Only Mrityu bars a wedding.
         gone = int(utils.graha_sidereal_longitude(jd, "Sun") % 30.0)
         if (gone + 4) % 9 == 5:
+            v.limbs["panchaka"] = "Mrityu"
             v.veto("panchaka", f"Mrityu panchaka (Sun {gone} deg into its sign)",
                    disagreement="D12")
-    elif not pk["is_free"] and o.panchaka != "off":
-        if o.panchaka == "veto_mrityu_roga" and pk["name"] in ("Mrityu", "Roga"):
-            v.veto("panchaka", f"{pk['name']} panchaka", disagreement="D12")
         else:
-            v.adjust("panchaka", -10, f"{pk['name']} panchaka", disagreement="D12")
+            v.limbs["panchaka"] = "Shubha"
+    else:
+        pk = panchaka.panchaka_from_limbs(limbs.tithi_index, vara, limbs.nakshatra_index,
+                                          utils.SIGNS.index(lagna_sign) + 1)
+        v.limbs["panchaka"] = pk["name"]
+        if not pk["is_free"] and o.panchaka != "off":
+            if o.panchaka == "veto_mrityu_roga" and pk["name"] in ("Mrityu", "Roga"):
+                v.veto("panchaka", f"{pk['name']} panchaka", disagreement="D12")
+            else:
+                v.adjust("panchaka", -10, f"{pk['name']} panchaka", disagreement="D12")
     if stop():
         return
 
