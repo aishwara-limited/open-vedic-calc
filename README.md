@@ -664,9 +664,10 @@ and no alternatives. One rule can be listed twice, under two disagreements. `sel
 Every point where the
 sources disagree is an explicit field of `variants`, named by its disagreement
 id in the response's `selectors`: `limb_reference` (D1, the tithi, nakshatra,
-yoga and karana at the instant or at sunrise, to the second and not to the minute
-the sunrise is printed as; the lunar month and the ghati either side of a tithi
-junction are always those of the instant), `rikta` (D2),
+pada, Moon sign, yoga, karana, partner Tara/Chandra bala and 4-limb panchaka's
+tithi and nakshatra at the instant or at sunrise, to the second and not to the
+minute the sunrise is printed as; the lunar month, the ghati either side of a
+tithi junction, and the event lagna chart are always those of the instant), `rikta` (D2),
 `solar_months` (D3), `purnima` (D4), `tuesday` (D5), `ashtami_navami` (D6),
 `moderate_nakshatras` (D7), `combustion_buffer_days` (D8), `eclipse_vedha`
 (D9), `vishti` (D10), `guard_minutes` (D11), `panchaka` (D12), `allowed_hours`

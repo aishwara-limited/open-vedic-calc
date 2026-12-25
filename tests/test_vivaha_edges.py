@@ -672,13 +672,49 @@ def test_the_tithi_gandanta_is_one_ghati_either_side(ending, day, limb_reference
 
 
 def test_sunrise_limbs_do_not_stretch_the_tithi_gandanta():
-    """Colombo 2030-04-09: the sunrise tithi is not the one at 04:35, and the
-    penalty of one ghati was charged for as long as the two differed."""
+    """Colombo 2030-04-09: the sunrise tithi (Panchami) is not the one at 04:35
+    (Shashthi), and the penalty of one ghati was charged for as long as the two
+    differed."""
     couple = (vv.Partner("bride", "Dhanishta", "Aquarius"),
-              vv.Partner("groom", "Purva Phalguni", "Leo"))
+              vv.Partner("groom", "Ashwini", "Aries"))
     v = at("2030-04-09", "04:35", partners=couple, profile="tamil", limb_reference="sunrise")
     assert adjusted(v, "tithi_gandanta") == []
-    assert not v["vetoed"] and v["score"] == 92
+    assert not v["vetoed"] and v["score"] == 97
+
+
+def test_sunrise_reference_uses_one_moment_for_all_reported_lunar_limbs():
+    """Delhi 2027-02-02 18:00 under limb_reference='sunrise': sunrise star is
+    Jyeshtha (Scorpio) while the instant star has moved to Mula (Sagittarius).
+    The reported nakshatra, moon_sign, partner tara/chandra and 4-limb panchaka
+    must all agree with that one sunrise reference moment."""
+    delhi = vv.Venue(28.6139, 77.2090, 0.0, "Asia/Kolkata")
+    couple = (vv.Partner("bride", "Rohini", "Taurus"),
+              vv.Partner("groom", "Hasta", "Virgo"))
+    v = at("2027-02-02", "18:00", venue=delhi, partners=couple,
+           profile="sinhala", limb_reference="sunrise")
+    limbs = v["limbs"]
+    assert limbs["nakshatra"] == "Jyeshtha"
+    assert limbs["moon_sign"] == "Scorpio"
+    # Tara and Chandra house must come from Jyeshtha/Scorpio, not instant Mula/Sagittarius.
+    assert limbs["bride_tara"] == vv.tara_of(
+        utils.NAKSHATRAS.index(limbs["nakshatra"]) + 1,
+        utils.NAKSHATRAS.index("Rohini") + 1,
+    ) == "Sadhana"
+    assert limbs["groom_tara"] == vv.tara_of(
+        utils.NAKSHATRAS.index(limbs["nakshatra"]) + 1,
+        utils.NAKSHATRAS.index("Hasta") + 1,
+    ) == "Sadhana"
+    assert limbs["bride_chandra_house"] == vv.chandra_house("Scorpio", "Taurus") == 7
+    assert limbs["groom_chandra_house"] == vv.chandra_house("Scorpio", "Virgo") == 3
+    assert "tara_bala" not in rules(v)
+    # 4-limb panchaka matches the reported tithi, vara, nakshatra and lagna.
+    vara_num = next(k for k, name in vv._VARA_NAMES.items() if name == limbs["vara"])
+    expected_pk = vv.panchaka.panchaka_from_limbs(
+        limbs["tithi_index"], vara_num,
+        utils.NAKSHATRAS.index(limbs["nakshatra"]) + 1,
+        utils.SIGNS.index(limbs["lagna"]) + 1,
+    )["name"]
+    assert limbs["panchaka"] == expected_pk
 
 
 # ---------------------------------------------------------------------------

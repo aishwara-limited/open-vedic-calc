@@ -1025,8 +1025,7 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     # The Sun and Moon at the instant.
     sun, moon = _sun_moon(jd)
     sun_sign = utils.SIGNS[int(sun // 30) % 12]
-    moon_sign = utils.SIGNS[int(moon // 30) % 12]
-    v.limbs.update({"sun_sign": sun_sign, "moon_sign": moon_sign})
+    v.limbs["sun_sign"] = sun_sign
 
     if sun_sign in _FORBIDDEN_SUN_SIGNS[o.solar_months]:               # D3
         v.veto("solar_month", f"Sun in {sun_sign} ({o.solar_months} table)", disagreement="D3")
@@ -1039,21 +1038,23 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # The four limbs, at the instant (D1 default) or at the vaara's sunrise: the
-    # sunrise itself, since a limb can turn within the minute it is printed as.
+    # The four limbs and lunar positions reported with them, at the instant (D1
+    # default) or at the vaara's sunrise: the sunrise itself, since a limb can
+    # turn within the minute it is printed as.
     sunrise = panchaka.vaara_sunrise(view.get("panchaka_segments"), jd, vedic_day)
     if o.limb_reference == "sunrise":
         ref_sun, ref_moon = _sun_moon(sunrise)
     else:
         ref_sun, ref_moon = sun, moon
+    ref_moon_sign = utils.SIGNS[int(ref_moon // 30) % 12]
     limbs = muhurat.panchanga_from_longitudes(ref_sun, ref_moon)
     star = utils.NAKSHATRAS[limbs.nakshatra_index - 1]
     pada = int((ref_moon % _NAK_SPAN) // _PADA_SPAN) % 4 + 1
     t = limbs.tithi_index
     tp = (t - 1) % 15 + 1                 # tithi within its paksha
     shukla = t <= 15
-    v.limbs.update({"tithi": limbs.tithi, "tithi_index": t, "nakshatra": star,
-                    "pada": pada, "yoga": limbs.yoga, "karana": limbs.karana})
+    v.limbs.update({"moon_sign": ref_moon_sign, "tithi": limbs.tithi, "tithi_index": t,
+                    "nakshatra": star, "pada": pada, "yoga": limbs.yoga, "karana": limbs.karana})
 
     # Tithi (D2, D4, D6).
     if t == 30:
@@ -1132,7 +1133,6 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
 
     # Karana (D10).
     if limbs.karana == "Vishti":
-        ref_moon_sign = utils.SIGNS[int(ref_moon // 30) % 12]
         if o.vishti == "all" or ref_moon_sign in _BHADRA_ON_EARTH:
             v.veto("vishti", f"Vishti (Bhadra), Moon in {ref_moon_sign}", disagreement="D10")
     elif limbs.karana in _FIXED_KARANAS_VETOED:
@@ -1146,10 +1146,10 @@ def evaluate(ctx: _Context, civil: date, minute: int, *, exhaustive: bool = True
     if stop():
         return v
 
-    # The couple: tara bala and chandra bala of each partner (D16, D17, D26, D27).
-    transit_star = muhurat.nakshatra_index_from_longitude(moon)
+    # The couple: tara bala and chandra bala of each partner (D16, D17, D26, D27),
+    # from the same reference moment as the reported nakshatra, moon_sign and paksha.
     for who, p in ctx.partners:
-        _partner_rules(o, v, who, p, transit_star, moon_sign, shukla)
+        _partner_rules(o, v, who, p, limbs.nakshatra_index, ref_moon_sign, shukla)
     if stop():
         return v
 
@@ -1334,7 +1334,7 @@ def _lagna_rules(ctx: _Context, v: Verdict, jd: float, vara: int,
     nav = ls._navamsa_sign(asc)
     v.limbs.update({"lagna": lagna_sign, "lagna_degree": round(deg, 4), "navamsa": nav})
 
-    # Panchaka-rahita (D12), from this instant's own limbs and lagna.
+    # Panchaka-rahita (D12), from the limbs in force (D1) and the rising lagna.
     pk = panchaka.panchaka_from_limbs(limbs.tithi_index, vara, limbs.nakshatra_index,
                                       utils.SIGNS.index(lagna_sign) + 1)
     v.limbs["panchaka"] = pk["name"]
