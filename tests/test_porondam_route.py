@@ -121,11 +121,23 @@ def test_variants_are_applied_and_echoed_sorted(client):
     assert body["star_count"] != default["star_count"]
 
 
+@pytest.mark.parametrize("path", [TAMIL, SINHALA])
+def test_yoni_sex_variant_is_accepted_on_both_routes(client, path):
+    default = _post(client, path, star("Ashwini", 1), star("Ashwini", 2)).json()
+    gendered = _post(client, path, star("Ashwini", 1), star("Ashwini", 2), ["V-YONI-SEX"]).json()
+    y_def = next(m for m in default["matches"] if m["key"] == "yoni")
+    y_sex = next(m for m in gendered["matches"] if m["key"] == "yoni")
+    assert y_def["grade"] == "uttama" and y_def["contested_cell"] is True
+    assert y_sex["grade"] == "adhama" and y_sex["contested_cell"] is True
+
+
 @pytest.mark.parametrize("path,variants,fragment", [
     (TAMIL, ["V-GOTRA-CYCLIC"], "V-GOTRA-CYCLIC"),          # a Sinhala variant
     (SINHALA, ["V-RASI-R"], "V-RASI-R"),                    # a Tamil variant
     (TAMIL, ["V-NOT-A-VARIANT"], "V-NOT-A-VARIANT"),
     (TAMIL, ["V-RASI-R", "V-RASI-B"], "cannot be combined"),
+    (TAMIL, ["V-YONI-BINARY", "V-YONI-SEX"], "cannot be combined"),
+    (SINHALA, ["V-YONI-BINARY", "V-YONI-SEX"], "cannot be combined"),
     (SINHALA, ["V-NAKATH-SAMESTAR-B", "V-NAKATH-SAMESTAR-CLASS"], "cannot be combined"),
 ])
 def test_a_variant_outside_the_system_or_in_conflict_is_a_422(client, path, variants, fragment):

@@ -122,6 +122,7 @@ def test_gana_yoni_and_nadi_agree_with_the_ashtakoota_tables(name):
     row = pd.STARS[NAK.index(name)]
     assert row.gana == compat.NAKSHATRA_GANA[name]
     assert row.yoni == compat.NAKSHATRA_YONI[name][0]
+    assert row.yoni_sex == compat.NAKSHATRA_YONI[name][1]
     assert row.nadi == compat._nakshatra_nadi(name).lower().replace("aadi", "adi")
 
 
@@ -472,6 +473,54 @@ def test_yoni_vendor_animals_variant_swaps_the_two_phalgunis():
     assert pd.match_tamil(pos("Uttara Phalguni"), tiger, [V.YONI_PK_ANIMALS]).grade("yoni") == "M"
     cat = _star_with_yoni("cat")
     assert pd.match_tamil(pos("Uttara Phalguni"), cat, [V.YONI_PK_ANIMALS]).grade("yoni") == "x"
+
+
+def test_yoni_sex_variant_and_contested_cells():
+    """Default Yoni grades stay animal-only; V-YONI-SEX applies animal sex
+    (B. V. Raman, Muhurtha, Ch. XI), and contested_cell marks every pair where
+    the two readings disagree."""
+    hostile_pairs = {frozenset(p) for p in HOSTILE}
+    for b in range(1, 28):
+        for g in range(1, 28):
+            bride, groom = pd.MoonPosition(star=b, pada=1), pd.MoonPosition(star=g, pada=1)
+            ba, bs = compat.NAKSHATRA_YONI[NAK[b - 1]]
+            ga, gs = compat.NAKSHATRA_YONI[NAK[g - 1]]
+            is_hostile = ba != ga and frozenset((ba, ga)) in hostile_pairs
+            want_default = "x" if is_hostile else ("U" if ba == ga else "M")
+            if is_hostile:
+                want_sex = "x"
+            elif bs == "female" and gs == "male":
+                want_sex = "U"
+            elif bs == "female" and gs == "female":
+                want_sex = "M"
+            else:
+                want_sex = "x"
+            want_contested = want_default != want_sex
+
+            for match in (pd.match_tamil, pd.match_sinhala):
+                default_res = match(bride, groom).match("yoni")
+                sex_res = match(bride, groom, [V.YONI_SEX]).match("yoni")
+                assert default_res.grade == want_default, (b, g)
+                assert sex_res.grade == want_sex, (b, g)
+                assert default_res.contested_cell is want_contested, (b, g)
+                assert sex_res.contested_cell is want_contested, (b, g)
+
+    # Named examples: male-male, reversed-sex same animal, proper-sex same/different,
+    # female-female different animal, hostile.
+    assert pd.match_tamil(pos("Ashwini"), pos("Ashwini")).match("yoni").contested_cell is True
+    assert pd.match_tamil(pos("Ashwini"), pos("Ashwini"), [V.YONI_SEX]).grade("yoni") == "x"
+    assert pd.match_tamil(pos("Ashwini"), pos("Shatabhisha"), [V.YONI_SEX]).grade("yoni") == "x"
+    assert pd.match_tamil(pos("Shatabhisha"), pos("Ashwini")).match("yoni").contested_cell is False
+    assert pd.match_tamil(pos("Shatabhisha"), pos("Ashwini"), [V.YONI_SEX]).grade("yoni") == "U"
+    assert pd.match_tamil(pos("Krittika"), pos("Ashwini"), [V.YONI_SEX]).grade("yoni") == "U"
+    assert pd.match_tamil(pos("Krittika"), pos("Anuradha")).match("yoni").contested_cell is False
+    # Composes with V-YONI-RAT: female serpent (Mrigashira) + male rat (Magha) fails under both.
+    assert pd.match_tamil(pos("Mrigashira"), pos("Magha"), [V.YONI_SEX]).grade("yoni") == "U"
+    assert pd.match_tamil(pos("Mrigashira"), pos("Magha"), [V.YONI_SEX, V.YONI_RAT]).grade("yoni") == "x"
+    # Mutually exclusive with V-YONI-BINARY in both systems.
+    for match in (pd.match_tamil, pd.match_sinhala):
+        with pytest.raises(ValueError, match="cannot be combined"):
+            match(pos("Ashwini"), pos("Bharani"), [V.YONI_BINARY, V.YONI_SEX])
 
 
 def test_rajju_same_group_fails_and_the_aroha_variant_waives_a_rising_falling_pair():

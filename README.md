@@ -789,7 +789,9 @@ variants that answer the same question (for example `V-RASI-R` with
 `V-RASI-B`) is a `422`. `contested_cell: true` marks a couple whose cell the
 sources grade differently or leave ungraded (four Pakshi cells, six Bhuta
 cells, mixed kiri/hara Vruksha and any Revati couple, an Ayusha difference of
-0, four Linga pairs, and the Nakath same star with the bride's pada earlier).
+0, four Linga pairs, the Nakath same star with the bride's pada earlier, and
+Yoni pairs whose default animal-only grade differs from the gendered Yoni
+reading selected by `V-YONI-SEX`).
 
 `tests/test_porondam_golden.py` pins thirty couples on which both input
 specifications and the reconciliation agree, plus thirty-two contested couples

@@ -75,6 +75,7 @@ class StarRow(NamedTuple):
     name: str
     gana: str
     yoni: str
+    yoni_sex: str
     rajju: str
     nadi: str
     linga: str
@@ -92,35 +93,37 @@ class StarRow(NamedTuple):
 # Gotra and the eleven kiri stars (Revati the eleventh) follow the Sinhala
 # Wikipedia article; the cyclic Gotra (every seventh star on the 28-star
 # circle) is the classical gotra kuta and is ``V-GOTRA-CYCLIC``.  Varna is the
-# six-class star table that article prints.
+# six-class star table that article prints.  ``yoni_sex`` carries the animal
+# sex used by ``V-YONI-SEX`` (B. V. Raman, Muhurtha, Ch. XI; matches
+# ``bphs_core.compat.NAKSHATRA_YONI``).
 STARS: tuple[StarRow, ...] = (
-    StarRow("Ashwini", "deva", "horse", "pada", "adi", "male", "Marichi", "Marichi", "Brahmana", "Bherunda", "Earth", "hara", "ordinary"),
-    StarRow("Bharani", "manushya", "elephant", "kati", "madhya", "male", "Marichi", "Vasishtha", "Kshatriya", "Bherunda", "Earth", "hara", "rejected"),
-    StarRow("Krittika", "rakshasa", "goat", "nabhi", "antya", "female", "Marichi", "Angiras", "Vaishya", "Bherunda", "Earth", "hara", "ordinary"),
-    StarRow("Rohini", "manushya", "serpent", "kantha", "antya", "male", "Marichi", "Atri", "Shudra", "Bherunda", "Earth", "hara", "approved"),
-    StarRow("Mrigashira", "deva", "serpent", "siro", "madhya", "neuter", "Atri", "Pulastya", "Panchama", "Bherunda", "Earth", "hara", "ordinary"),
-    StarRow("Ardra", "manushya", "dog", "kantha", "adi", "male", "Atri", "Pulaha", "Sankara", "Pingala", "Water", "hara", "approved"),
-    StarRow("Punarvasu", "deva", "cat", "nabhi", "adi", "male", "Atri", "Kratu", "Brahmana", "Pingala", "Water", "hara", "ordinary"),
-    StarRow("Pushya", "deva", "goat", "kati", "madhya", "male", "Atri", "Marichi", "Kshatriya", "Pingala", "Water", "kiri", "ordinary"),
-    StarRow("Ashlesha", "rakshasa", "cat", "pada", "antya", "female", "Vasishtha", "Vasishtha", "Vaishya", "Pingala", "Water", "kiri", "rejected"),
-    StarRow("Magha", "rakshasa", "rat", "pada", "antya", "male", "Vasishtha", "Angiras", "Shudra", "Pingala", "Water", "kiri", "approved"),
-    StarRow("Purva Phalguni", "manushya", "rat", "kati", "madhya", "female", "Vasishtha", "Atri", "Panchama", "Pingala", "Water", "kiri", "ordinary"),
-    StarRow("Uttara Phalguni", "manushya", "cow", "nabhi", "adi", "female", "Vasishtha", "Pulastya", "Sankara", "Kaka", "Fire", "kiri", "ordinary"),
-    StarRow("Hasta", "deva", "buffalo", "kantha", "adi", "female", "Angiras", "Pulaha", "Brahmana", "Kaka", "Fire", "hara", "approved"),
-    StarRow("Chitra", "rakshasa", "tiger", "siro", "madhya", "male", "Angiras", "Kratu", "Kshatriya", "Kaka", "Fire", "hara", "ordinary"),
-    StarRow("Swati", "deva", "buffalo", "kantha", "antya", "male", "Angiras", "Marichi", "Vaishya", "Kaka", "Fire", "hara", "rejected"),
-    StarRow("Vishakha", "rakshasa", "tiger", "nabhi", "antya", "female", "Angiras", "Vasishtha", "Shudra", "Kaka", "Fire", "hara", "approved"),
-    StarRow("Anuradha", "deva", "deer", "kati", "madhya", "female", "Pulastya", "Angiras", "Panchama", "Kukkuta", "Air", "hara", "ordinary"),
-    StarRow("Jyeshtha", "rakshasa", "deer", "pada", "adi", "male", "Pulastya", "Atri", "Sankara", "Kukkuta", "Air", "kiri", "rejected"),
-    StarRow("Mula", "rakshasa", "dog", "pada", "adi", "neuter", "Pulastya", "Pulastya", "Brahmana", "Kukkuta", "Air", "kiri", "rejected"),
-    StarRow("Purva Ashadha", "manushya", "monkey", "kati", "madhya", "female", "Pulastya", "Pulaha", "Kshatriya", "Kukkuta", "Air", "hara", "ordinary"),
-    StarRow("Uttara Ashadha", "manushya", "mongoose", "nabhi", "antya", "female", "Pulaha", "Kratu", "Vaishya", "Kukkuta", "Air", "kiri", "ordinary"),
-    StarRow("Shravana", "deva", "monkey", "kantha", "antya", "male", "Pulaha", "Vasishtha", "Shudra", "Kukkuta", "Air", "kiri", "approved"),
-    StarRow("Dhanishta", "rakshasa", "lion", "siro", "madhya", "female", "Pulaha", "Angiras", "Panchama", "Mayura", "Space", "hara", "rejected"),
-    StarRow("Shatabhisha", "rakshasa", "horse", "kantha", "adi", "neuter", "Kratu", "Atri", "Sankara", "Mayura", "Space", "hara", "rejected"),
-    StarRow("Purva Bhadrapada", "manushya", "lion", "nabhi", "adi", "male", "Kratu", "Pulastya", "Brahmana", "Mayura", "Space", "kiri", "rejected"),
-    StarRow("Uttara Bhadrapada", "manushya", "cow", "kati", "madhya", "male", "Kratu", "Pulaha", "Kshatriya", "Mayura", "Space", "hara", "approved"),
-    StarRow("Revati", "deva", "elephant", "pada", "antya", "female", "Kratu", "Kratu", "Vaishya", "Mayura", "Space", "kiri", "approved"),
+    StarRow("Ashwini", "deva", "horse", "male", "pada", "adi", "male", "Marichi", "Marichi", "Brahmana", "Bherunda", "Earth", "hara", "ordinary"),
+    StarRow("Bharani", "manushya", "elephant", "male", "kati", "madhya", "male", "Marichi", "Vasishtha", "Kshatriya", "Bherunda", "Earth", "hara", "rejected"),
+    StarRow("Krittika", "rakshasa", "goat", "female", "nabhi", "antya", "female", "Marichi", "Angiras", "Vaishya", "Bherunda", "Earth", "hara", "ordinary"),
+    StarRow("Rohini", "manushya", "serpent", "male", "kantha", "antya", "male", "Marichi", "Atri", "Shudra", "Bherunda", "Earth", "hara", "approved"),
+    StarRow("Mrigashira", "deva", "serpent", "female", "siro", "madhya", "neuter", "Atri", "Pulastya", "Panchama", "Bherunda", "Earth", "hara", "ordinary"),
+    StarRow("Ardra", "manushya", "dog", "female", "kantha", "adi", "male", "Atri", "Pulaha", "Sankara", "Pingala", "Water", "hara", "approved"),
+    StarRow("Punarvasu", "deva", "cat", "female", "nabhi", "adi", "male", "Atri", "Kratu", "Brahmana", "Pingala", "Water", "hara", "ordinary"),
+    StarRow("Pushya", "deva", "goat", "male", "kati", "madhya", "male", "Atri", "Marichi", "Kshatriya", "Pingala", "Water", "kiri", "ordinary"),
+    StarRow("Ashlesha", "rakshasa", "cat", "male", "pada", "antya", "female", "Vasishtha", "Vasishtha", "Vaishya", "Pingala", "Water", "kiri", "rejected"),
+    StarRow("Magha", "rakshasa", "rat", "male", "pada", "antya", "male", "Vasishtha", "Angiras", "Shudra", "Pingala", "Water", "kiri", "approved"),
+    StarRow("Purva Phalguni", "manushya", "rat", "female", "kati", "madhya", "female", "Vasishtha", "Atri", "Panchama", "Pingala", "Water", "kiri", "ordinary"),
+    StarRow("Uttara Phalguni", "manushya", "cow", "male", "nabhi", "adi", "female", "Vasishtha", "Pulastya", "Sankara", "Kaka", "Fire", "kiri", "ordinary"),
+    StarRow("Hasta", "deva", "buffalo", "female", "kantha", "adi", "female", "Angiras", "Pulaha", "Brahmana", "Kaka", "Fire", "hara", "approved"),
+    StarRow("Chitra", "rakshasa", "tiger", "female", "siro", "madhya", "male", "Angiras", "Kratu", "Kshatriya", "Kaka", "Fire", "hara", "ordinary"),
+    StarRow("Swati", "deva", "buffalo", "male", "kantha", "antya", "male", "Angiras", "Marichi", "Vaishya", "Kaka", "Fire", "hara", "rejected"),
+    StarRow("Vishakha", "rakshasa", "tiger", "male", "nabhi", "antya", "female", "Angiras", "Vasishtha", "Shudra", "Kaka", "Fire", "hara", "approved"),
+    StarRow("Anuradha", "deva", "deer", "female", "kati", "madhya", "female", "Pulastya", "Angiras", "Panchama", "Kukkuta", "Air", "hara", "ordinary"),
+    StarRow("Jyeshtha", "rakshasa", "deer", "male", "pada", "adi", "male", "Pulastya", "Atri", "Sankara", "Kukkuta", "Air", "kiri", "rejected"),
+    StarRow("Mula", "rakshasa", "dog", "male", "pada", "adi", "neuter", "Pulastya", "Pulastya", "Brahmana", "Kukkuta", "Air", "kiri", "rejected"),
+    StarRow("Purva Ashadha", "manushya", "monkey", "male", "kati", "madhya", "female", "Pulastya", "Pulaha", "Kshatriya", "Kukkuta", "Air", "hara", "ordinary"),
+    StarRow("Uttara Ashadha", "manushya", "mongoose", "male", "nabhi", "antya", "female", "Pulaha", "Kratu", "Vaishya", "Kukkuta", "Air", "kiri", "ordinary"),
+    StarRow("Shravana", "deva", "monkey", "female", "kantha", "antya", "male", "Pulaha", "Vasishtha", "Shudra", "Kukkuta", "Air", "kiri", "approved"),
+    StarRow("Dhanishta", "rakshasa", "lion", "female", "siro", "madhya", "female", "Pulaha", "Angiras", "Panchama", "Mayura", "Space", "hara", "rejected"),
+    StarRow("Shatabhisha", "rakshasa", "horse", "female", "kantha", "adi", "neuter", "Kratu", "Atri", "Sankara", "Mayura", "Space", "hara", "rejected"),
+    StarRow("Purva Bhadrapada", "manushya", "lion", "male", "nabhi", "adi", "male", "Kratu", "Pulastya", "Brahmana", "Mayura", "Space", "kiri", "rejected"),
+    StarRow("Uttara Bhadrapada", "manushya", "cow", "female", "kati", "madhya", "male", "Kratu", "Pulaha", "Kshatriya", "Mayura", "Space", "hara", "approved"),
+    StarRow("Revati", "deva", "elephant", "female", "pada", "antya", "female", "Kratu", "Kratu", "Vaishya", "Mayura", "Space", "kiri", "approved"),
 )
 
 VARNA_ORDER = ("Brahmana", "Kshatriya", "Vaishya", "Shudra", "Panchama", "Sankara")
@@ -214,6 +217,7 @@ class Variant(str, Enum):
     SD_13 = "V-SD-13"
     SD_15 = "V-SD-15"
     YONI_BINARY = "V-YONI-BINARY"
+    YONI_SEX = "V-YONI-SEX"
     YONI_RAT = "V-YONI-RAT"
     YONI_PK_ANIMALS = "V-YONI-PK-ANIMALS"
     RASI_R = "V-RASI-R"
@@ -256,6 +260,7 @@ _VARIANTS: dict[Variant, tuple[frozenset[str], str]] = {
     Variant.SD_13: (_T, "Stree Deergham: full only when the count exceeds 13; no medium grade."),
     Variant.SD_15: (_T, "Stree Deergham: full only when the count exceeds 15; no medium grade."),
     Variant.YONI_BINARY: (_BOTH, "Yoni: every non-hostile pair is full (no medium grade)."),
+    Variant.YONI_SEX: (_BOTH, "Yoni: grade by animal sex as well as hostility (B. V. Raman, Muhurtha, Ch. XI): non-hostile female bride with male groom is full, two females medium, and two males or male bride with female groom absent."),
     Variant.YONI_RAT: (_BOTH, "Yoni: serpent with rat is also a hostile pair."),
     Variant.YONI_PK_ANIMALS: (_T, "Yoni: Purva Phalguni is the cow and Uttara Phalguni the rat."),
     Variant.RASI_R: (_T, "Rasi: the same sign or the 7th to 12th pass; the 2nd to 6th fail."),
@@ -288,6 +293,7 @@ VARIANT_DESCRIPTIONS: dict[Variant, str] = {v: d for v, (_, d) in _VARIANTS.item
 EXCLUSIVE_VARIANTS: tuple[frozenset[Variant], ...] = (
     frozenset({Variant.DINA_R, Variant.DINA_27X}),
     frozenset({Variant.SD_9, Variant.SD_13, Variant.SD_15}),
+    frozenset({Variant.YONI_BINARY, Variant.YONI_SEX}),
     frozenset({Variant.RASI_R, Variant.RASI_B, Variant.RASI_68X}),
     frozenset({Variant.LORD_B, Variant.LORD_DIRECTIONAL}),
     frozenset({Variant.NAKATH_SAMESTAR_B, Variant.NAKATH_SAMESTAR_CLASS}),
@@ -558,14 +564,27 @@ def _yoni(position: MoonPosition, v: frozenset[Variant]) -> str:
     return _row(position).yoni
 
 
-def _yoni_grade(bride: MoonPosition, groom: MoonPosition, v: frozenset[Variant]) -> str:
+def _yoni_match(bride: MoonPosition, groom: MoonPosition, v: frozenset[Variant]) -> MatchResult:
     a, b = _yoni(bride, v), _yoni(groom, v)
     hostile = _HOSTILE_YONI_RAT if Variant.YONI_RAT in v else _HOSTILE_YONI
-    if a != b and frozenset((a, b)) in hostile:
-        return ADHAMA
-    if a == b or Variant.YONI_BINARY in v:
-        return UTTAMA
-    return MADHYAMA
+    is_hostile = a != b and frozenset((a, b)) in hostile
+    default_grade = ADHAMA if is_hostile else (UTTAMA if a == b else MADHYAMA)
+    sb, sg = _row(bride).yoni_sex, _row(groom).yoni_sex
+    if is_hostile:
+        sex_grade = ADHAMA
+    elif sb == "female" and sg == "male":
+        sex_grade = UTTAMA
+    elif sb == "female" and sg == "female":
+        sex_grade = MADHYAMA
+    else:
+        sex_grade = ADHAMA
+    if Variant.YONI_SEX in v:
+        grade = sex_grade
+    elif Variant.YONI_BINARY in v:
+        grade = ADHAMA if is_hostile else UTTAMA
+    else:
+        grade = default_grade
+    return MatchResult("yoni", 5, "Yoni", grade, contested_cell=(default_grade != sex_grade))
 
 
 def rajju_direction(star: int) -> str:
@@ -754,7 +773,7 @@ def match_tamil(bride: MoonPosition, groom: MoonPosition,
         _ganam(bride, groom, v),
         MatchResult("mahendram", 3, "Mahendram", UTTAMA if n.c in _MAHENDRA else ADHAMA),
         MatchResult("stree_deergham", 4, "Stree Deergham", _stree_deergham(n.c, v)),
-        MatchResult("yoni", 5, "Yoni", _yoni_grade(bride, groom, v)),
+        _yoni_match(bride, groom, v),
         MatchResult("rasi", 6, "Rasi", _rasi(bride, groom, n.r, v)),
         MatchResult("rasi_athipathi", 7, "Rasi Athipathi", lord_grade),
         MatchResult("vasiyam", 8, "Vasiyam", _vasya_grade(bride.sign, groom.sign, v)),
@@ -954,7 +973,7 @@ def match_sinhala(bride: MoonPosition, groom: MoonPosition,
         MatchResult("gana", 2, "Gana", _sinhala_gana(bride, groom)),
         MatchResult("mahendra", 3, "Mahendra", UTTAMA if n.c in _MAHENDRA else ADHAMA),
         MatchResult("stree_deergha", 4, "Stree Deergha", _sinhala_stree_deergha(n.c)),
-        MatchResult("yoni", 5, "Yoni", _yoni_grade(bride, groom, v)),
+        _yoni_match(bride, groom, v),
         MatchResult("rashi", 6, "Rashi", _rashi(bride, groom, n.r, v)),
         MatchResult("rashyadhipathi", 7, "Rashyadhipathi", _lords_grade(bride.sign, groom.sign, v)),
         MatchResult("vashya", 8, "Vashya", _vasya_grade(bride.sign, groom.sign, v)),
