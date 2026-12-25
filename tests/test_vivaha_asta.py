@@ -258,3 +258,58 @@ def test_the_sun_stands_on_its_own_horizon():
     jd = swe.julday(2026, 3, 21, 0.0)
     at_rise = utils.sun_depression_at_horizon(jd, "Sun", 6.9271, 79.8612, True)
     assert at_rise == pytest.approx(0.55, abs=0.03)      # refraction lifts it into view
+
+
+def test_one_minute_scan_does_not_poison_asta_cache_on_falsely_good_day():
+    """Delhi 2026-07-12 is inside Jupiter's Asta buffer. A 1-minute scan visits
+    the sunrise minute before exact sunrise and must still veto the day, matching
+    evaluate_instant and a 60-minute scan."""
+    venue = vv.Venue(28.6139, 77.2090, 0.0, "Asia/Kolkata")
+    couple = (vv.Partner("bride", "Krittika", "Aries"),
+              vv.Partner("groom", "Ashwini", "Aries"))
+    opts = vv.VivahaOptions(profile="north")
+    instant = vv.evaluate_instant(venue, couple, "2026-07-12", "05:59", opts)
+    assert any(v["rule"] == "combust_buffer" for v in instant["vetoes"])
+    coarse = vv.scan_vivaha(venue, couple, "2026-07-12", "2026-07-12", opts,
+                            step_seconds=3600)
+    fine = vv.scan_vivaha(venue, couple, "2026-07-12", "2026-07-12", opts,
+                          step_seconds=60)
+    assert coarse["windows"] == []
+    assert fine["windows"] == []
+
+
+def test_one_minute_scan_does_not_poison_asta_cache_on_falsely_empty_day():
+    """Jaipur 2026-02-05 is clear after Venus's Asta buffer ends. A 1-minute
+    scan must find the same clean windows as a 60-minute scan."""
+    venue = vv.Venue(26.9124, 75.7873, 0.0, "Asia/Kolkata")
+    couple = (vv.Partner("bride", "Rohini", "Taurus"),
+              vv.Partner("groom", "Hasta", "Virgo"))
+    opts = vv.VivahaOptions(profile="north")
+    instant = vv.evaluate_instant(venue, couple, "2026-02-05", "12:30", opts)
+    assert not instant["vetoed"]
+    coarse = vv.scan_vivaha(venue, couple, "2026-02-05", "2026-02-05", opts,
+                            step_seconds=3600)
+    fine = vv.scan_vivaha(venue, couple, "2026-02-05", "2026-02-05", opts,
+                          step_seconds=60)
+    assert coarse["windows"]
+    assert fine["windows"] == coarse["windows"]
+
+
+@pytest.mark.parametrize("place, star, day, expected_today", [
+    (DELHI, "Venus", "2027-07-18", 3),
+    (DELHI, "Venus", "2027-09-13", None),
+    (LONDON, "Venus", "2027-04-22", 3),
+    (LONDON, "Venus", "2027-10-22", None),
+])
+def test_asta_cache_keys_by_sunrise_noon_not_vedic_day(place, star, day, expected_today):
+    """Reading yesterday's sunrise under today's vedic_day must not cache
+    yesterday's Asta distance for today's sunrise."""
+    d = date.fromisoformat(day)
+    ctx = context(place, day, combustion_buffer_days=3)
+    yesterday_rise = swe.julday(d.year, d.month, d.day, 7.0 - place[2]) - 1.0
+    today_rise = swe.julday(d.year, d.month, d.day, 7.0 - place[2])
+    prev_val = ctx.days_from_asta(star, d, yesterday_rise)
+    today_val = ctx.days_from_asta(star, d, today_rise)
+    assert today_val == expected_today
+    assert prev_val != today_val
+

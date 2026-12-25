@@ -713,7 +713,7 @@ class _Context:
         self._sunrise_tithi: dict[float, int] = {}
         self._base: dict[tuple[date, int], Verdict] = {}
         self._seen: dict[tuple[str, int, bool], bool] = {}
-        self._asta: dict[tuple[str, date], int | None] = {}
+        self._asta: dict[tuple[str, int], int | None] = {}
         self._always_up: set[tuple[str, int, bool]] = set()
 
     @functools.cached_property
@@ -785,8 +785,8 @@ class _Context:
         first of its Asta, as DRIK's list labels it. A day on which the star does not cross
         the horizon has no setting or rising to judge, and is closed too, but only itself:
         a star that stays up is in sight, so it lends no buffer to the days beside it."""
-        key = (graha, vedic_day)
         noon = self._noon(sunrise)
+        key = (graha, noon)
         if key not in self._asta:
 
             def asta(n: int) -> bool:
