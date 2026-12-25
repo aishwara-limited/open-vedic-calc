@@ -814,8 +814,10 @@ def _place_day_windows(day_data: dict, midnight: int) -> dict[str, list[tuple[in
 @dataclass(frozen=True)
 class _Vaara:
     """One vaara, from its sunrise to the next, as the scorer reads it."""
-    sunrise: int        # axis minute of this vaara's sunrise
-    next_sunrise: int   # axis minute of the next sunrise (exclusive end)
+    sunrise: int        # axis minute of this vaara's printed sunrise
+    next_sunrise: int   # axis minute of the next printed sunrise (exclusive end)
+    sunrise_jd: float   # exact UTC JD of this vaara's sunrise
+    next_sunrise_jd: float  # exact UTC JD of the next sunrise (exclusive end)
     midnight: int       # axis minute of the local midnight that begins it
     # The day_data handed to the scorer for an instant on the vaara's own
     # civil date / on the next one. They differ only in the eclipse and Adhika
@@ -918,12 +920,31 @@ class _ScanDays:
         """Axis minute of the sunrise that opens vaara *d*."""
         return self._midnight(d) + _hhmm_to_mins(self._day(d)["sunrise"])
 
+    def _sunrise_jd(self, d: date) -> float:
+        """Exact UTC Julian Day of the sunrise that opens vaara *d*.
+
+        Real days from ``compute_muhurat_for_day`` carry it as
+        ``panchaka_segments[0]["start_jd"]``. Unit tests that stub the day
+        without real segments fall back to the served ``HH:MM`` sunrise.
+        """
+        offset = self.clock.offset_for(d)
+        dd = self._day(d)
+        segs = dd.get("panchaka_segments")
+        if segs and isinstance(segs[0].get("start_jd"), (int, float)):
+            start_jd = float(segs[0]["start_jd"])
+            midnight_jd = swe.julday(d.year, d.month, d.day, -offset)
+            if midnight_jd - 1e-6 <= start_jd < midnight_jd + 1.0 + 1e-6:
+                return start_jd
+        trunc_mins = _hhmm_to_mins(dd["sunrise"])
+        return swe.julday(d.year, d.month, d.day, trunc_mins / 60.0 - offset)
+
     def vaara(self, d: date) -> _Vaara:
         if d in self._vaaras:
             return self._vaaras[d]
         nxt = d + timedelta(days=1)
         midnight = self._midnight(d)
         lo, hi = self._sunrise(d), self._sunrise(nxt)
+        lo_jd, hi_jd = self._sunrise_jd(d), self._sunrise_jd(nxt)
         # The days it is cut from (see the class docstring); each list keeps its
         # served order, day by day.
         cut_from = [d, nxt]
@@ -942,10 +963,7 @@ class _ScanDays:
                             "end": _ext_hhmm(e - midnight),
                         })
         # The panchaka segments of those days, in time order: the scorer reads
-        # the segment holding an instant by full Julian Day, and an instant the
-        # scan places in this vaara from the served (minute-truncated) sunrise
-        # can lie up to a minute before the exact sunrise -- in the previous
-        # vaara's last segment.
+        # the segment holding an instant by full Julian Day.
         segments = [seg for f in cut_from for seg in self._days[f]["panchaka_segments"]]
         view = {**self._days[d], **lists, "date": d.isoformat(),
                 "panchaka_segments": segments}
@@ -954,7 +972,7 @@ class _ScanDays:
             "is_eclipse_day": self._days[nxt].get("is_eclipse_day"),
             "is_adhik_maasa": self._days[nxt].get("is_adhik_maasa"),
         }
-        self._vaaras[d] = _Vaara(lo, hi, midnight, (view, after_midnight))
+        self._vaaras[d] = _Vaara(lo, hi, lo_jd, hi_jd, midnight, (view, after_midnight))
         return self._vaaras[d]
 
     def candidates_in(self, d: date, first: date, last: date,
@@ -995,10 +1013,14 @@ class _ScanDays:
         civil = date.fromisoformat(date_str)
         axis = self._midnight(civil) + time_mins
         if self._begin <= axis < self._end:
-            # The date's own sunrise says which vaara; the other is not computed.
-            d = civil if axis >= self._sunrise(civil) else civil - timedelta(days=1)
+            jd = swe.julday(
+                civil.year, civil.month, civil.day,
+                time_mins / 60.0 - self.clock.offset_for(civil),
+            )
+            # The date's own exact sunrise says which vaara; the other is not computed.
+            d = civil if jd >= self._sunrise_jd(civil) else civil - timedelta(days=1)
             v = self.vaara(d)
-            if v.sunrise <= axis < v.next_sunrise:
+            if v.sunrise_jd <= jd < v.next_sunrise_jd:
                 return v.views[0 if d == civil else 1], axis - v.midnight
         raise LookupError(f"{date_str} {_mins_to_hhmm(time_mins)} is outside the scanned vaaras")
 

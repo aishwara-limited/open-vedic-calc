@@ -490,3 +490,43 @@ def test_a_vaara_across_a_clock_change_is_read_on_its_own_dates_clock(monkeypatc
         (dt.date(2026, 3, 28), 0.0), (dt.date(2026, 3, 29), 1.0),
         (dt.date(2026, 3, 30), 1.0),
     ]
+
+
+def test_locate_uses_exact_sunrise_jd_before_sun_rises_in_the_sunrise_minute():
+    """Colombo Sunday 2026-06-14: sunrise renders as '05:58' but exact sunrise
+    falls seconds after 05:58:00, so 05:58:00 still belongs to Saturday's vaara
+    across locate(), _score_instant(), and panchaka.vaara_at()."""
+    from bphs_core import panchaka
+
+    day = dt.date(2026, 6, 14)
+    days = _scan_days(day, day, clock=_fixed(5.5))
+    sunday_dd = days._day(day)
+    assert sunday_dd["sunrise"] == "05:58"
+    sunrise_min = ls._hhmm_to_mins(sunday_dd["sunrise"])
+    jd_at_min = ls._jd_for_local(day.isoformat(), sunrise_min, 5.5)
+    assert jd_at_min < sunday_dd["panchaka_segments"][0]["start_jd"]
+
+    # At 05:58:00 (seconds before exact sunrise): Saturday's vaara and 24th hora.
+    view, vaara_mins = days.locate(day.isoformat(), sunrise_min)
+    assert view["date"] == "2026-06-13"
+    assert view["panchanga"]["vaara"] == "Saturday"
+    assert vaara_mins == 1440 + sunrise_min
+    assert panchaka.vaara_at(view["panchaka_segments"], jd_at_min, day) == 7
+    _, detail = ls._score_instant(jd_at_min, "Taurus", "Venus", view, vaara_mins, "generic")
+    assert detail["hora_lord"] == ls.compute_hora_lord(
+        "2026-06-13", vaara_mins, view["sunrise"]
+    )
+    assert detail["hora_lord"] != "Sun"
+
+    # At 05:59:00 (after exact sunrise): Sunday's vaara and Sun's 1st hora.
+    jd_after = ls._jd_for_local(day.isoformat(), sunrise_min + 1, 5.5)
+    view_after, vaara_mins_after = days.locate(day.isoformat(), sunrise_min + 1)
+    assert view_after["date"] == "2026-06-14"
+    assert view_after["panchanga"]["vaara"] == "Sunday"
+    assert vaara_mins_after == sunrise_min + 1
+    assert panchaka.vaara_at(view_after["panchaka_segments"], jd_after, day) == 1
+    _, detail_after = ls._score_instant(
+        jd_after, "Taurus", "Venus", view_after, vaara_mins_after, "generic"
+    )
+    assert detail_after["hora_lord"] == "Sun"
+
