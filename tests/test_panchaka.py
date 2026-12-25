@@ -328,15 +328,16 @@ def test_two_changes_inside_one_step_are_both_found(monkeypatch):
 
 
 def test_the_scan_reads_the_previous_vaara_in_the_minute_before_sunrise():
-    """The scan places 07:10 in the 16th's vaara because the served sunrise is
-    "07:10", but the exact sunrise is 07:10:55: at 07:10:00 the previous vaara
-    (Tuesday, 3) is still in force. The scorer must read that segment -- not
-    raise, and not take Wednesday's vaara."""
+    """The served sunrise of 2026-12-16 is "07:10", but the exact sunrise is
+    07:10:55: at 07:10:00 the previous vaara (Tuesday, 3) is still in force.
+    Both ``_ScanDays.locate`` and the scorer must read Tuesday's vaara and
+    segment -- not raise, and not take Wednesday's vaara."""
     lat, lon, tz = DELHI.latitude, DELHI.longitude, DELHI.timezone
     days = ls._ScanDays("x", lat, lon, event_clock.make_clock(tz, None),
                         DELHI_DAY, DELHI_DAY, None, None)
     view, mins = days.locate(DELHI_DAY.isoformat(), 7 * 60 + 10)
-    assert view["date"] == DELHI_DAY.isoformat()
+    assert view["date"] == (DELHI_DAY - dt.timedelta(days=1)).isoformat()
+    assert mins == 1440 + 7 * 60 + 10
     jd = ls._jd_for_local(DELHI_DAY.isoformat(), 7 * 60 + 10, tz)
     assert jd < ref.local_jd_ut(DELHI_DAY, ref.sunrise_minutes(DELHI_DAY, lat, lon, tz), tz)
     _, detail = ls._score_instant(jd, "Scorpio", "Mars", view, mins, "generic")
