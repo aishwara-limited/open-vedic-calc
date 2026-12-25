@@ -646,12 +646,40 @@ def test_rasi_calculator_variant():
 
 
 def test_rasi_favourable_six_eight_variant():
-    for b, g in (("Aries", "Virgo"), ("Gemini", "Scorpio"), ("Libra", "Pisces"),
-                 ("Sagittarius", "Taurus"), ("Aquarius", "Cancer"), ("Leo", "Capricorn")):
+    # Classical Subha Shashtashtaka (even sign -> 6th): the six 6th-house pairs
+    # whose sign lords are the same planet or friends (Muhurta Chintamani vv. 46-47;
+    # B. V. Raman, Muhurtha, Ch. XI Rasi Kuta).
+    subha_sixth = {
+        ("Taurus", "Libra"), ("Cancer", "Sagittarius"), ("Virgo", "Aquarius"),
+        ("Scorpio", "Aries"), ("Capricorn", "Gemini"), ("Pisces", "Leo"),
+    }
+    ashubha_sixth = {
+        ("Aries", "Virgo"), ("Gemini", "Scorpio"), ("Leo", "Capricorn"),
+        ("Libra", "Pisces"), ("Sagittarius", "Taurus"), ("Aquarius", "Cancer"),
+    }
+    for b, g in subha_sixth:
         assert _rasi(b, g) == "x"
-        assert _rasi(b, g, [V.RASI_68X]) == "U"
-    assert _rasi("Taurus", "Libra", [V.RASI_68X]) == "x"
+        assert _rasi(b, g, [V.RASI_68X]) == "U", (b, g)
+        lb, lg = utils.SIGN_LORDS[b], utils.SIGN_LORDS[g]
+        assert lb == lg or lg in utils._FRIENDLY[lb] or lb in utils._FRIENDLY[lg], (b, g)
+    for b, g in ashubha_sixth:
+        assert _rasi(b, g, [V.RASI_68X]) == "x", (b, g)
+        lb, lg = utils.SIGN_LORDS[b], utils.SIGN_LORDS[g]
+        assert lg in utils._ENEMY[lb] or lb in utils._ENEMY[lg], (b, g)
     assert _rasi("Aries", "Gemini", [V.RASI_68X]) == "M"
+
+
+def test_rasi_68x_with_direction_variant_counts_from_groom():
+    # With V-DIR, sign count and the 6th-house exemption both run from groom to bride.
+    hits = [
+        (b, g)
+        for b in SIGNS for g in SIGNS
+        if _rasi(b, g, [V.DIR]) == "x" and _rasi(b, g, [V.DIR, V.RASI_68X]) == "U"
+    ]
+    assert set(hits) == {
+        ("Libra", "Taurus"), ("Sagittarius", "Cancer"), ("Aquarius", "Virgo"),
+        ("Aries", "Scorpio"), ("Gemini", "Capricorn"), ("Leo", "Pisces"),
+    }
 
 
 # ---------------------------------------------------------------------------

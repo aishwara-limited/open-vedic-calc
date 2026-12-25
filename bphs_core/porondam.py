@@ -260,7 +260,7 @@ _VARIANTS: dict[Variant, tuple[frozenset[str], str]] = {
     Variant.YONI_PK_ANIMALS: (_T, "Yoni: Purva Phalguni is the cow and Uttara Phalguni the rat."),
     Variant.RASI_R: (_T, "Rasi: the same sign or the 7th to 12th pass; the 2nd to 6th fail."),
     Variant.RASI_B: (_T, "Rasi: 3, 4, 5, 9, 10, 11 full; 2, 6, 8, 12 fail except Taurus-Libra, Scorpio-Aries, Aries-Virgo, Gemini-Scorpio, Libra-Pisces, Sagittarius-Taurus, Aquarius-Cancer at the 6th and Aries-Scorpio, Libra-Taurus at the 8th; the same sign fails when the bride's star is first."),
-    Variant.RASI_68X: (_T, "Rasi: the reconciled rule, with the six 'favourable 6th' pairs (Aries-Virgo, Gemini-Scorpio, Libra-Pisces, Sagittarius-Taurus, Aquarius-Cancer, Leo-Capricorn) passing."),
+    Variant.RASI_68X: (_T, "Rasi: the reconciled rule, with the six classical favourable 6th pairs (Taurus-Libra, Cancer-Sagittarius, Virgo-Aquarius, Scorpio-Aries, Capricorn-Gemini, Pisces-Leo) passing."),
     Variant.LORD_B: (_BOTH, "Sign lords: a friend with a neutral is full and a friend with an enemy medium."),
     Variant.LORD_DIRECTIONAL: (_BOTH, "Sign lords: only the bride's lord's view of the groom's is read (friend full, neutral medium, enemy absent)."),
     Variant.VASYA_PK: (_BOTH, "Vasya: Libra - Capricorn only; Scorpio - Cancer and Virgo."),
@@ -489,14 +489,19 @@ _MAHENDRA = frozenset({4, 7, 10, 13, 16, 19, 22, 25})
 # Sinhala "good" counts: remainder 2, 4, 6, 8 or 0 on division by 9.
 _GOOD_COUNTS = frozenset(c for c in range(1, 28) if c % 9 in (0, 2, 4, 6, 8))
 _SEVENTH_FAIL = frozenset(frozenset(_SIGN[s] for s in p) for p in (("Cancer", "Capricorn"), ("Leo", "Aquarius")))
+# Specification B's calculator-specific 6th/8th exemptions, preserved verbatim
+# to reproduce specification B (pinned in tests/test_porondam_golden.py).
 _RASI_B_EXEMPT = frozenset((_SIGN[a], _SIGN[b]) for a, b in (
     ("Taurus", "Libra"), ("Scorpio", "Aries"), ("Aries", "Virgo"), ("Gemini", "Scorpio"),
     ("Libra", "Pisces"), ("Sagittarius", "Taurus"), ("Aquarius", "Cancer"),
     ("Aries", "Scorpio"), ("Libra", "Taurus"),
 ))
+# Classical Subha Shashtashtaka (even sign -> 6th): the six 6th-house pairs
+# whose sign lords are the same planet or friends (Muhurta Chintamani vv. 46-47;
+# B. V. Raman, Muhurtha, Ch. XI Rasi Kuta).
 _RASI_68X_PAIRS = frozenset((_SIGN[a], _SIGN[b]) for a, b in (
-    ("Aries", "Virgo"), ("Gemini", "Scorpio"), ("Libra", "Pisces"),
-    ("Sagittarius", "Taurus"), ("Aquarius", "Cancer"), ("Leo", "Capricorn"),
+    ("Taurus", "Libra"), ("Cancer", "Sagittarius"), ("Virgo", "Aquarius"),
+    ("Scorpio", "Aries"), ("Capricorn", "Gemini"), ("Pisces", "Leo"),
 ))
 
 
@@ -712,12 +717,13 @@ def _stree_deergham(c: int, v: frozenset[Variant]) -> str:
 
 
 def _rasi(bride: MoonPosition, groom: MoonPosition, r: int, v: frozenset[Variant]) -> str:
-    pair = (bride.sign, groom.sign)
+    start, end = (groom, bride) if Variant.DIR in v else (bride, groom)
+    pair = (start.sign, end.sign)
     if Variant.RASI_R in v:
         return UTTAMA if r == 1 or r >= 7 else ADHAMA
     if Variant.RASI_B in v:
         if r == 1:
-            return ADHAMA if bride.star < groom.star else UTTAMA
+            return ADHAMA if start.star < end.star else UTTAMA
         if r == 7:
             return ADHAMA if frozenset(pair) in _SEVENTH_FAIL else UTTAMA
         if r in (3, 4, 5, 9, 10, 11):
