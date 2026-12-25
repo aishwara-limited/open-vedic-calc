@@ -196,3 +196,31 @@ def test_eclipse_gate_is_location_aware():
     # A plain day carries neither gate.
     plain = muhurat.compute_muhurat_for_day(_DELHI, dt.date(2026, 5, 10))
     assert plain["is_eclipse_day"] is False and plain["is_adhik_maasa"] is False
+
+
+def test_eclipse_crossing_midnight_marks_both_civil_days():
+    """An eclipse whose maximum falls before midnight while its visible phase
+    runs past midnight marks the next civil date too, and vetoes marriage scans."""
+    london = drik.Place("London", 51.5074, -0.1278, 0.0)
+    # Penumbral lunar eclipse visible in London 2027-02-20 21:12 .. 2027-02-21 01:13 GMT
+    # (maximum 2027-02-20 23:13 GMT).
+    assert muhurat.compute_muhurat_for_day(london, dt.date(2027, 2, 20))["is_eclipse_day"] is True
+    assert muhurat.compute_muhurat_for_day(london, dt.date(2027, 2, 21))["is_eclipse_day"] is True
+    assert muhurat.compute_muhurat_for_day(london, dt.date(2027, 2, 22))["is_eclipse_day"] is False
+
+    scan = ls.scan_lagna_shuddhi(
+        51.5074, -0.1278, 0.0, "Rohini", "Taurus",
+        "2027-02-21", "2027-02-21", activity="marriage", tz_name="Europe/London",
+    )
+    assert scan["best_instant"] is not None
+    assert scan["best_instant"]["score"] == 0.0
+    assert scan["best_instant"]["band"] == "Avoid"
+    assert all(s["score"] == 0.0 for s in scan["top_samples"])
+
+    # Sydney 2032-04-25/26: total lunar eclipse visible 22:22..04:05 AEST (max 01:13 on 26th).
+    sydney = drik.Place("Sydney", -33.87, 151.21, 10.0)
+    assert muhurat.compute_muhurat_for_day(sydney, dt.date(2032, 4, 24))["is_eclipse_day"] is False
+    assert muhurat.compute_muhurat_for_day(sydney, dt.date(2032, 4, 25))["is_eclipse_day"] is True
+    assert muhurat.compute_muhurat_for_day(sydney, dt.date(2032, 4, 26))["is_eclipse_day"] is True
+    assert muhurat.compute_muhurat_for_day(sydney, dt.date(2032, 4, 27))["is_eclipse_day"] is False
+

@@ -49,8 +49,8 @@ import pathlib
 import pytest
 import swisseph as swe
 
+from bphs_core import eclipses, panchaka, utils
 from bphs_core import muhurat as m
-from bphs_core import panchaka, utils
 
 PLACE = utils.make_place("Sample City", 7.0, 80.0, 5.5)
 TARGET = dt.date(2026, 5, 26)
@@ -134,9 +134,6 @@ DEGRADE = "degrade"
 #
 #   RAISE   -> (RAISE, <MuhurtaLimbError.limb>)
 #   DEGRADE -> (DEGRADE, <token appended to degraded_limbs>)
-#
-# ``next_solar_eclipse`` / ``next_lunar_eclipse`` are two entry points behind one
-# handler, hence one shared limb name.
 LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
     # --- the day frame: everything else is measured from it ---
     "sunrise": (RAISE, "sunrise"),
@@ -158,19 +155,19 @@ LIMB_CLASSIFICATION: dict[str, tuple[str, str]] = {
     "gulikai_kaalam": (RAISE, "gulikai_kaalam"),
     # --- per-activity vetoes: a dropped window silently clears the veto ---
     "durmuhurtam": (RAISE, "durmuhurtam"),
-    "next_solar_eclipse": (RAISE, "eclipse"),
-    "next_lunar_eclipse": (RAISE, "eclipse"),
     # --- supplementary: zero reads in the lagna-shuddhi pipeline ---
     "moonrise": (DEGRADE, "moonrise"),
     "moonset": (DEGRADE, "moonset"),
     "muhurthas": (DEGRADE, "all_muhurtas"),
 }
 
-# The limbs this module SOLVES from the ephemeris rather than reading from
-# ``drik`` (so the AST sweep above cannot see them). The panchaka segments are
-# one of them too, solved in bphs_core/panchaka.py: their failure RAISES with
-# limb "panchaka", pinned in tests/test_panchaka.py and in
-# ``TestUnverifiableVetoesRaise`` below. So is the Adhika flag, read from the two
+# The limbs this module SOLVES from the ephemeris or delegates to dedicated
+# modules rather than calling ``drik`` directly (so the AST sweep above cannot
+# see them). The panchaka segments are solved in bphs_core/panchaka.py: their
+# failure RAISES with limb "panchaka", pinned in tests/test_panchaka.py and in
+# ``TestUnverifiableVetoesRaise`` below. The eclipse check delegates to
+# bphs_core/eclipses.py (``visible_between``): its failure RAISES with limb
+# "eclipse", pinned in the same class. So is the Adhika flag, read from the two
 # new moons round the date's noon (``lunation``): its failure RAISES with limb
 # "adhik_maasa", pinned in the same class. ``compute_muhurat_for_day``
 # calls ``_limb_end_hours`` once per panchanga end time, in this order, and
@@ -223,10 +220,9 @@ class TestEveryDrikLimbIsClassified:
         empty discovery.
         """
         used = _drik_attrs_used() - NON_LIMB_DRIK_ATTRS
-        # 18 since the panchaka limb stopped calling drik.panchaka_rahitha (it is
-        # solved in bphs_core/panchaka.py now) and the Adhika flag stopped calling
-        # drik.lunar_month (solved in lunar_month_at).
-        assert len(used) >= 18, f"AST discovery found only {len(used)} limbs"
+        # 16 since panchaka moved to bphs_core/panchaka.py, Adhika moved to
+        # lunar_month_at, and eclipse visibility moved to bphs_core/eclipses.py.
+        assert len(used) >= 16, f"AST discovery found only {len(used)} limbs"
         assert used == set(LIMB_CLASSIFICATION), (
             f"unclassified: {used - set(LIMB_CLASSIFICATION)}; "
             f"stale: {set(LIMB_CLASSIFICATION) - used}"
@@ -503,12 +499,21 @@ class TestUnverifiableVetoesRaise:
     (the consumer-side fail-closed guard is still the right behaviour for a
     payload that carries one), but this producer no longer emits ``None``."""
 
-    def test_eclipse_finder_failure_raises(self, monkeypatch):
-        _patch_first_failure(monkeypatch, "next_solar_eclipse")
-        _patch_first_failure(monkeypatch, "next_lunar_eclipse")
+    @pytest.mark.parametrize("finder", ["next_solar_eclipse", "next_lunar_eclipse"])
+    def test_eclipse_finder_failure_raises(self, monkeypatch, finder):
+        _patch_first_failure(monkeypatch, finder)
         with pytest.raises(m.MuhurtaLimbError) as exc:
             m.compute_muhurat_for_day(PLACE, TARGET)
         assert exc.value.limb == "eclipse"
+        assert "eclipse" in str(exc.value)
+        assert isinstance(exc.value.__cause__, RuntimeError)
+
+    def test_eclipse_visible_between_failure_raises(self, monkeypatch):
+        monkeypatch.setattr(eclipses, "visible_between", _raise)
+        with pytest.raises(m.MuhurtaLimbError) as exc:
+            m.compute_muhurat_for_day(PLACE, TARGET)
+        assert exc.value.limb == "eclipse"
+        assert isinstance(exc.value.__cause__, RuntimeError)
 
     def test_adhik_maasa_failure_raises(self, monkeypatch):
         monkeypatch.setattr(m, "lunation", _fail_first(m.lunation))
